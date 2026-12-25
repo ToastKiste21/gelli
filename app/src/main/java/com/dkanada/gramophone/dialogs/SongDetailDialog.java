@@ -90,10 +90,19 @@ public class SongDetailDialog extends DialogFragment {
             name.setText(makeTextWithTitle(context, R.string.label_file_name, song.title));
             size.setText(makeTextWithTitle(context, R.string.label_file_size, getFileSizeString(song.size)));
 
-            if (song.container.equals(song.codec)) {
-                format.setText(makeTextWithTitle(context, R.string.label_file_format, song.container.toUpperCase()));
-            } else {
-                format.setText(makeTextWithTitle(context, R.string.label_file_format, song.container.toUpperCase() + ":" + song.codec.toUpperCase()));
+            // either can be missing on an unprobed item or on a song cached by an older version
+            String container = song.container != null ? song.container.toUpperCase() : "";
+            String codec = song.codec != null ? song.codec.toUpperCase() : "";
+            String formatText = container;
+
+            if (container.isEmpty()) {
+                formatText = codec;
+            } else if (!codec.isEmpty() && !container.equals(codec)) {
+                formatText = container + ":" + codec;
+            }
+
+            if (!formatText.isEmpty()) {
+                format.setText(makeTextWithTitle(context, R.string.label_file_format, formatText));
             }
 
             length.setText(makeTextWithTitle(context, R.string.label_track_length, MusicUtil.getReadableDurationString(song.duration)));

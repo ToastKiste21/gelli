@@ -49,6 +49,8 @@ import java.util.stream.Collectors;
 public class LocalPlayer implements Playback {
     public static final String TAG = LocalPlayer.class.getSimpleName();
 
+    private static final long CACHE_REFRESH_INTERVAL = 1000;
+
     private final Context context;
     private final ExoPlayer exoPlayer;
     private final SimpleCache simpleCache;
@@ -65,6 +67,8 @@ public class LocalPlayer implements Playback {
     private volatile boolean cachedPlayWhenReady = false;
     private volatile int cachedSuppressionReason = Player.PLAYBACK_SUPPRESSION_REASON_NONE;
     private volatile int cachedVolume = 0;
+
+    private final Runnable cacheRefresh = this::updateCachedState;
 
     @SuppressWarnings("FieldCanBeLocal")
     private final Player.Listener eventListener = new Player.Listener() {
@@ -115,11 +119,23 @@ public class LocalPlayer implements Playback {
     };
 
     private void updateCachedState() {
+        long duration = exoPlayer.getDuration();
+
         cachedProgress = (int) exoPlayer.getCurrentPosition();
-        cachedDuration = (int) exoPlayer.getDuration();
+        cachedDuration = duration == C.TIME_UNSET ? 0 : (int) duration;
         cachedPlayWhenReady = exoPlayer.getPlayWhenReady();
         cachedSuppressionReason = exoPlayer.getPlaybackSuppressionReason();
         cachedVolume = (int) (exoPlayer.getVolume() * 100);
+
+        // player state can only be read on the main thread, so a reader on another thread sees
+        // nothing but this cache, and the listener callbacks alone leave it stale for minutes
+        int state = exoPlayer.getPlaybackState();
+
+        mainHandler.removeCallbacks(cacheRefresh);
+
+        if (cachedPlayWhenReady && (state == Player.STATE_READY || state == Player.STATE_BUFFERING)) {
+            mainHandler.postDelayed(cacheRefresh, CACHE_REFRESH_INTERVAL);
+        }
     }
 
     public LocalPlayer(Context context) {
@@ -209,9 +225,15 @@ public class LocalPlayer implements Playback {
                     .collect(Collectors.toList());
             String maxBitrate = PreferenceUtil.getInstance(context).getMaximumBitrate();
 
+            // an unprobed item reports no container or codec, which rules out direct play
+            boolean directPlay = song.container != null && song.codec != null
+                    && containers.contains(song.container.toLowerCase(Locale.ROOT))
+                    && codecs.contains(song.codec.toLowerCase(Locale.ROOT))
+                    && song.bitRate <= Integer.parseInt(maxBitrate);
+
             MediaItem mediaItem;
 
-            if (uri.toString().contains("file://") || (containers.contains(song.container.toLowerCase(Locale.ROOT)) && codecs.contains(song.codec.toLowerCase(Locale.ROOT)) && song.bitRate <= Integer.parseInt(maxBitrate))) {
+            if (uri.toString().contains("file://") || directPlay) {
                 mediaItem = new MediaItem.Builder()
                         .setUri(uri)
                         .setMediaId(song.id)
@@ -340,7 +362,8 @@ public class LocalPlayer implements Playback {
     @Override
     public int getDuration() {
         if (isOnMainThread()) {
-            cachedDuration = (int) exoPlayer.getDuration();
+            long duration = exoPlayer.getDuration();
+            cachedDuration = duration == C.TIME_UNSET ? 0 : (int) duration;
         }
         return cachedDuration;
     }

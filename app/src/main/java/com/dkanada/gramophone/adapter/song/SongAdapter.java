@@ -94,14 +94,23 @@ public class SongAdapter extends AbsMultiSelectAdapter<SongAdapter.ViewHolder, S
         });
     }
 
-    /** notifyDataSetChanged() throws while the RecyclerView is laying out, so wait it out */
+    /**
+     * Only the cached indicator changed, so rebind the rows rather than announcing a whole new
+     * data set. notifyDataSetChanged() would reach AdapterDataObserver.onChanged(), and both
+     * AlbumDetailActivity and ArtistDetailActivity use that callback to finish() themselves when
+     * the adapter is empty -- which it still is while the songs are being fetched.
+     *
+     * <p>The notify also has to wait out a layout pass, because RecyclerView throws if the
+     * adapter changes while it is computing one.
+     */
     private void notifyCacheChanged() {
         if (recyclerView != null && recyclerView.isComputingLayout()) {
             recyclerView.post(this::notifyCacheChanged);
             return;
         }
 
-        notifyDataSetChanged();
+        int count = getItemCount();
+        if (count != 0) notifyItemRangeChanged(0, count);
     }
 
     @Override

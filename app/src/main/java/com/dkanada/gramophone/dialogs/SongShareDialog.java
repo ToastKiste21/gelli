@@ -12,6 +12,10 @@ import com.dkanada.gramophone.R;
 import com.dkanada.gramophone.model.Song;
 import com.dkanada.gramophone.util.MusicUtil;
 
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+
 public class SongShareDialog extends DialogFragment {
     public static final String TAG = SongShareDialog.class.getSimpleName();
 
@@ -29,21 +33,31 @@ public class SongShareDialog extends DialogFragment {
     public Dialog onCreateDialog(Bundle savedInstanceState) {
         final Song song = getArguments().getParcelable("song");
         final String currentlyListening = getString(R.string.currently_listening_to_x_by_x, song.title, song.artistName);
+
+        // there is nothing to share unless the song was downloaded
+        final boolean downloaded = new File(MusicUtil.getFileUri(song)).exists();
+
+        final List<CharSequence> items = new ArrayList<>();
+        if (downloaded) items.add(getString(R.string.the_audio_file));
+        items.add("\u201C" + currentlyListening + "\u201D");
+
         return new MaterialDialog.Builder(requireActivity())
                 .title(R.string.what_do_you_want_to_share)
-                .items(getString(R.string.the_audio_file), "\u201C" + currentlyListening + "\u201D")
+                .items(items.toArray(new CharSequence[0]))
                 .itemsCallback((materialDialog, view, i, charSequence) -> {
-                    switch (i) {
-                        case 0:
-                            startActivity(Intent.createChooser(MusicUtil.createShareSongFileIntent(song, getContext()), null));
-                            break;
-                        case 1:
-                            Intent intent = new Intent()
-                                    .setAction(Intent.ACTION_SEND)
-                                    .putExtra(Intent.EXTRA_TEXT, currentlyListening)
-                                    .setType("text/plain");
-                            startActivity(Intent.createChooser(intent, null));
-                            break;
+                    if (downloaded && i == 0) {
+                        Intent fileIntent = MusicUtil.createShareSongFileIntent(song, requireContext());
+
+                        // an intent without an action means the file could not be shared
+                        if (fileIntent.getAction() != null) {
+                            startActivity(Intent.createChooser(fileIntent, null));
+                        }
+                    } else {
+                        Intent intent = new Intent()
+                                .setAction(Intent.ACTION_SEND)
+                                .putExtra(Intent.EXTRA_TEXT, currentlyListening)
+                                .setType("text/plain");
+                        startActivity(Intent.createChooser(intent, null));
                     }
                 })
                 .build();

@@ -47,6 +47,9 @@ public class PlaylistDetailActivity extends AbsMusicContentActivity implements C
     private AttachedCab cab;
     private SongAdapter adapter;
 
+    /** Kept in a field because {@link PlaylistUtil} holds its listeners weakly. */
+    private final Runnable playlistListener = this::reload;
+
     private RecyclerView.Adapter wrappedAdapter;
     private RecyclerViewDragDropManager recyclerViewDragDropManager;
 
@@ -58,14 +61,28 @@ public class PlaylistDetailActivity extends AbsMusicContentActivity implements C
 
         setUpRecyclerView();
         setUpToolbar();
+
+        PlaylistUtil.addListener(playlistListener);
     }
 
     @Override
     public void onStateOnline() {
+        reload();
+    }
+
+    /**
+     * The playlist endpoints are index based, so the list has to be read back from the server
+     * after every change. This also runs more than once, which used to append the songs again.
+     */
+    private void reload() {
         PlaylistItemQuery query = new PlaylistItemQuery();
         query.setId(playlist.id);
 
         PlaylistUtil.getPlaylist(query, media -> {
+            // the response can outlive the activity
+            if (adapter == null) return;
+
+            adapter.getDataSet().clear();
             adapter.getDataSet().addAll(media);
             adapter.notifyDataSetChanged();
         });
@@ -166,6 +183,8 @@ public class PlaylistDetailActivity extends AbsMusicContentActivity implements C
 
     @Override
     protected void onDestroy() {
+        PlaylistUtil.removeListener(playlistListener);
+
         if (recyclerViewDragDropManager != null) {
             recyclerViewDragDropManager.release();
             recyclerViewDragDropManager = null;

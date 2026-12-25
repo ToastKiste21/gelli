@@ -113,6 +113,15 @@ public class DownloadService extends Service {
     private void download(Song song) {
         executor.execute(() -> {
             File audio = new File(MusicUtil.getFileUri(song));
+
+            // artist, album and container come from the server and are part of this path
+            if (!MusicUtil.isInsideDownloadRoot(audio)) {
+                Log.e(TAG, "Refusing to write outside of the download directory: " + audio);
+                showToast(getString(R.string.download_failed));
+                onDownloadFinished(song, false);
+                return;
+            }
+
             File tempFile = new File(audio.getParent(), "." + song.id + ".tmp");
 
             notification.startSong(song);

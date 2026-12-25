@@ -39,6 +39,21 @@ public class AppWidgetCard extends BaseAppWidget {
         return mInstance;
     }
 
+    // the singleton outlives the service, so the image target has to let go of it
+    public void release(final Context context) {
+        final Target<BitmapPaletteWrapper> pending = target;
+        target = null;
+
+        if (pending != null) {
+            Glide.with(context.getApplicationContext()).clear(pending);
+        }
+    }
+
+    @Override
+    protected String getWidgetName() {
+        return NAME;
+    }
+
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
         imageSize = context.getResources().getDimensionPixelSize(R.dimen.app_widget_card_image_size);
@@ -112,8 +127,7 @@ public class AppWidgetCard extends BaseAppWidget {
 
                             @Override
                             public void onLoadCleared(Drawable drawable) {
-                                super.onLoadFailed(drawable);
-                                update(null, ThemeUtil.getSecondaryTextColor(service, true));
+                                // the request was replaced or released, so nothing is drawn here
                             }
 
                             private void update(@Nullable Bitmap bitmap, int color) {

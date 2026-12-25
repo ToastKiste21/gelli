@@ -450,10 +450,10 @@ public class CardPlayerFragment extends AbsPlayerFragment implements PlayerAlbum
         @Override
         public void animateColorChange(int newColor) {
             if (!fragment.getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) return;
-            if (currentAnimatorSet!=null) currentAnimatorSet.cancel();
+            if (fragment.currentAnimatorSet != null) fragment.currentAnimatorSet.cancel();
             binding.playerSlidingLayout.setBackgroundColor(fragment.lastColor);
-            currentAnimatorSet = createDefaultColorChangeAnimatorSet(newColor);
-            currentAnimatorSet.start();
+            fragment.currentAnimatorSet = createDefaultColorChangeAnimatorSet(newColor);
+            fragment.currentAnimatorSet.start();
         }
     }
 
@@ -484,12 +484,12 @@ public class CardPlayerFragment extends AbsPlayerFragment implements PlayerAlbum
         @Override
         public void animateColorChange(int newColor) {
             if (!fragment.getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) return;
-            if (currentAnimatorSet!=null) currentAnimatorSet.cancel();
+            if (fragment.currentAnimatorSet != null) fragment.currentAnimatorSet.cancel();
             binding.playerSlidingLayout.setBackgroundColor(fragment.lastColor);
-            currentAnimatorSet = createDefaultColorChangeAnimatorSet(newColor);
-            currentAnimatorSet.play(ViewUtil.createBackgroundColorTransition(binding.playerToolbar, fragment.lastColor, newColor))
+            fragment.currentAnimatorSet = createDefaultColorChangeAnimatorSet(newColor);
+            fragment.currentAnimatorSet.play(ViewUtil.createBackgroundColorTransition(binding.playerToolbar, fragment.lastColor, newColor))
                     .with(ViewUtil.createBackgroundColorTransition(fragment.getView().findViewById(R.id.status_bar), ThemeUtil.getColorDark(fragment.lastColor), ThemeUtil.getColorDark(newColor)));
-            currentAnimatorSet.start();
+            fragment.currentAnimatorSet.start();
         }
     }
 }

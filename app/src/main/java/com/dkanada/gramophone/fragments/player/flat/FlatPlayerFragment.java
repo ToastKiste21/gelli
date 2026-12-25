@@ -441,9 +441,9 @@ public class FlatPlayerFragment extends AbsPlayerFragment implements PlayerAlbum
         @Override
         public void animateColorChange(int newColor) {
             if (!fragment.getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) return;
-            if (currentAnimatorSet!=null) currentAnimatorSet.cancel();
-            currentAnimatorSet = createDefaultColorChangeAnimatorSet(newColor);
-            currentAnimatorSet.start();
+            if (fragment.currentAnimatorSet != null) fragment.currentAnimatorSet.cancel();
+            fragment.currentAnimatorSet = createDefaultColorChangeAnimatorSet(newColor);
+            fragment.currentAnimatorSet.start();
         }
     }
 
@@ -471,10 +471,10 @@ public class FlatPlayerFragment extends AbsPlayerFragment implements PlayerAlbum
         @Override
         public void animateColorChange(int newColor) {
             if (!fragment.getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) return;
-            if (currentAnimatorSet!=null) currentAnimatorSet.cancel();
-            currentAnimatorSet = createDefaultColorChangeAnimatorSet(newColor);
-            currentAnimatorSet.play(ViewUtil.createBackgroundColorTransition(binding.playerToolbar, fragment.lastColor, newColor));
-            currentAnimatorSet.start();
+            if (fragment.currentAnimatorSet != null) fragment.currentAnimatorSet.cancel();
+            fragment.currentAnimatorSet = createDefaultColorChangeAnimatorSet(newColor);
+            fragment.currentAnimatorSet.play(ViewUtil.createBackgroundColorTransition(binding.playerToolbar, fragment.lastColor, newColor));
+            fragment.currentAnimatorSet.start();
         }
     }
 }

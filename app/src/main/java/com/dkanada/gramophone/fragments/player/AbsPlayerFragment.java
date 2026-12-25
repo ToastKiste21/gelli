@@ -27,7 +27,7 @@ import com.dkanada.gramophone.util.NavigationUtil;
 public abstract class AbsPlayerFragment extends AbsMusicServiceFragment implements Toolbar.OnMenuItemClickListener, PaletteColorHolder {
     private static boolean isToolbarShown = true;
 
-    protected static AnimatorSet currentAnimatorSet = null;
+    protected AnimatorSet currentAnimatorSet = null;
 
     private Callbacks callbacks;
 
@@ -45,6 +45,18 @@ public abstract class AbsPlayerFragment extends AbsMusicServiceFragment implemen
     public void onDetach() {
         super.onDetach();
         callbacks = null;
+    }
+
+    @Override
+    public void onDestroyView() {
+        // a circular reveal animator holds its target view strongly, unlike an object animator,
+        // so a set left running here would keep the destroyed view tree alive
+        if (currentAnimatorSet != null) {
+            currentAnimatorSet.cancel();
+            currentAnimatorSet = null;
+        }
+
+        super.onDestroyView();
     }
 
     @Override

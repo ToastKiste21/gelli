@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.TextUtils;
 
 import androidx.annotation.NonNull;
 
@@ -13,6 +14,8 @@ import com.dkanada.gramophone.App;
 import com.dkanada.gramophone.helper.LoginHelper;
 import com.dkanada.gramophone.interfaces.StateListener;
 import com.dkanada.gramophone.util.NavigationUtil;
+
+import org.jellyfin.apiclient.interaction.ApiClient;
 
 public abstract class AbsMusicContentActivity extends AbsMusicPanelActivity implements StateListener {
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
@@ -46,7 +49,7 @@ public abstract class AbsMusicContentActivity extends AbsMusicPanelActivity impl
             registerReceiver(receiver, filter);
         }
 
-        if (App.getApiClient() == null) {
+        if (!isAuthenticated()) {
             LoginHelper.refresh(this);
         } else {
             onStateOnline();
@@ -57,7 +60,7 @@ public abstract class AbsMusicContentActivity extends AbsMusicPanelActivity impl
     protected void onResume() {
         super.onResume();
 
-        if (App.getApiClient() == null) {
+        if (!isAuthenticated()) {
             LoginHelper.refresh(this);
         }
     }
@@ -75,5 +78,19 @@ public abstract class AbsMusicContentActivity extends AbsMusicPanelActivity impl
 
     @Override
     public void onStateOffline() {
+    }
+
+    /**
+     * The api client itself exists from {@code App.onCreate()} on and is never null, so only the
+     * token and the user id tell whether {@link LoginHelper#refresh(Context)} has already run in
+     * this process. Without them every query fails, so an activity that is restored after the
+     * process was killed has to authenticate again before it loads anything.
+     */
+    private static boolean isAuthenticated() {
+        ApiClient apiClient = App.getApiClient();
+
+        return apiClient != null
+                && !TextUtils.isEmpty(apiClient.getAccessToken())
+                && !TextUtils.isEmpty(apiClient.getCurrentUserId());
     }
 }

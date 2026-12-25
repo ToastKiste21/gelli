@@ -69,6 +69,7 @@ public class EventListener extends ApiEventListener {
                 break;
             case NextTrack:
                 MusicPlayerRemote.playNextSong();
+                break;
             case PreviousTrack:
                 MusicPlayerRemote.playPreviousSong();
                 break;
@@ -81,6 +82,7 @@ public class EventListener extends ApiEventListener {
                 break;
             case Stop:
                 MusicPlayerRemote.clearQueue();
+                break;
         }
     }
 

@@ -50,7 +50,6 @@ import com.dkanada.gramophone.service.playback.PlaybackListener;
 import com.dkanada.gramophone.service.playback.ReplayGainAudioProcessor;
 import com.dkanada.gramophone.service.receivers.MediaButtonIntentReceiver;
 import com.dkanada.gramophone.util.PreferenceUtil;
-import com.dkanada.gramophone.util.ReplayGainFetcher;
 import com.dkanada.gramophone.util.Util;
 import com.dkanada.gramophone.views.widgets.AppWidgetAlbum;
 import com.dkanada.gramophone.views.widgets.AppWidgetCard;
@@ -744,8 +743,11 @@ public class MusicService extends Service implements SharedPreferences.OnSharedP
                 if (playback instanceof LocalPlayer) {
                     ReplayGainAudioProcessor p = ((LocalPlayer) playback).getReplayGainProcessor();
                     PreferenceUtil prefs = PreferenceUtil.getInstance(this);
+
+                    // both pre-amps go over together: which of them applies depends on whether
+                    // the track being played has a measurement, which only the processor knows
                     p.setEnabled(prefs.getReplayGainEnabled());
-                    p.setPreAmpDb(prefs.getReplayGainPreAmp());
+                    p.setPreAmpDb(prefs.getReplayGainPreAmp(), prefs.getReplayGainPreAmpNoTag());
                 }
                 break;
         }
@@ -779,9 +781,6 @@ public class MusicService extends Service implements SharedPreferences.OnSharedP
     }
 
     private static final class ProgressHandler extends Handler {
-        // the gain fetch blocks, so it runs on a thread of its own instead of the handler thread
-        private static final ExecutorService GAIN_EXECUTOR = Executors.newSingleThreadExecutor();
-
         private final WeakReference<MusicService> mService;
 
         private ScheduledExecutorService executorService;
@@ -845,31 +844,6 @@ public class MusicService extends Service implements SharedPreferences.OnSharedP
             App.getWebSocket().ensureConnected();
             App.getApiClient().ReportPlaybackStartAsync(startInfo, new EmptyResponse());
 
-            // ReplayGain: fetch and apply normalization gain
-            if (service.playback instanceof LocalPlayer) {
-                LocalPlayer localPlayer = (LocalPlayer) service.playback;
-                ReplayGainAudioProcessor processor = localPlayer.getReplayGainProcessor();
-                PreferenceUtil prefs = PreferenceUtil.getInstance(service);
-                boolean rgEnabled = prefs.getReplayGainEnabled();
-                processor.setEnabled(rgEnabled);
-                if (rgEnabled) {
-                    final String itemId = current.id;
-
-                    GAIN_EXECUTOR.execute(() -> {
-                        float gain = ReplayGainFetcher.fetchNormalizationGain(itemId);
-
-                        // the processor is shared, so a late result must not land on another song
-                        MusicService target = mService.get();
-                        Song playing = target != null ? target.queueManager.getCurrentSong() : null;
-                        if (playing == null || !itemId.equals(playing.id)) return;
-
-                        processor.setGainDb(gain);
-                        processor.setPreAmpDb(gain != 0f ? prefs.getReplayGainPreAmp() : prefs.getReplayGainPreAmpNoTag());
-                    });
-                } else {
-                    processor.setGainDb(0f);
-                }
-            }
         }
 
         public void onProgress() {

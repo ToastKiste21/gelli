@@ -13,9 +13,10 @@ import com.dkanada.gramophone.model.User;
                 Cache.class,
                 Song.class,
                 QueueSong.class,
-                User.class
+                User.class,
+                SongGain.class
         },
-        version = 8,
+        version = 10,
         exportSchema = false
 )
 public abstract class JellyDatabase extends RoomDatabase {
@@ -23,6 +24,37 @@ public abstract class JellyDatabase extends RoomDatabase {
     public abstract SongDao songDao();
     public abstract QueueSongDao queueSongDao();
     public abstract UserDao userDao();
+    public abstract GainDao gainDao();
+
+    /**
+     * A table of its own for the loudness the server measured, rather than columns on the song.
+     * A song row is rewritten whole every time the queue is saved, from objects built out of
+     * server responses, and those carry no loudness because the api client drops the field, so
+     * a column there would be wiped on every save.
+     */
+    public static final Migration Migration10 = new Migration(8, 10) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("CREATE TABLE IF NOT EXISTS gains (id TEXT NOT NULL, track REAL, album REAL, PRIMARY KEY(id))");
+        }
+    };
+
+    /**
+     * Only ever reached from a build that was never released, which put the loudness on the
+     * song table before that turned out to be the wrong place. It leaves the song table as
+     * every other path leaves it, so both arrive at the same schema.
+     */
+    public static final Migration Migration10FromDraft = new Migration(9, 10) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("CREATE TABLE IF NOT EXISTS gains (id TEXT NOT NULL, track REAL, album REAL, PRIMARY KEY(id))");
+
+            database.execSQL("ALTER TABLE songs RENAME TO songsOld");
+            database.execSQL("CREATE TABLE IF NOT EXISTS songs (id TEXT NOT NULL, title TEXT, trackNumber INTEGER NOT NULL, discNumber INTEGER NOT NULL, year INTEGER NOT NULL, duration INTEGER NOT NULL, albumId TEXT, albumName TEXT, artistId TEXT, artistName TEXT, albumArtistId TEXT, albumArtistName TEXT, `primary` TEXT, blurHash TEXT, favorite INTEGER NOT NULL, path TEXT, size INTEGER NOT NULL, container TEXT, codec TEXT, supportsTranscoding INTEGER NOT NULL, sampleRate INTEGER NOT NULL, bitRate INTEGER NOT NULL, bitDepth INTEGER NOT NULL, channels INTEGER NOT NULL, cache INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(id))");
+            database.execSQL("INSERT INTO songs (id, title, trackNumber, discNumber, year, duration, albumId, albumName, artistId, artistName, albumArtistId, albumArtistName, `primary`, blurHash, favorite, path, size, container, codec, supportsTranscoding, sampleRate, bitRate, bitDepth, channels, cache) SELECT id, title, trackNumber, discNumber, year, duration, albumId, albumName, artistId, artistName, albumArtistId, albumArtistName, `primary`, blurHash, favorite, path, size, container, codec, supportsTranscoding, sampleRate, bitRate, bitDepth, channels, cache FROM songsOld");
+            database.execSQL("DROP TABLE songsOld");
+        }
+    };
 
     /**
      * Two columns for the album artist. Both stay null on rows already downloaded until the

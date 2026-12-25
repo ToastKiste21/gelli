@@ -28,17 +28,22 @@ import androidx.media3.datasource.cache.SimpleCache;
 import androidx.media3.common.audio.AudioProcessor;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.Renderer;
+import androidx.media3.exoplayer.audio.AudioRendererEventListener;
 import androidx.media3.exoplayer.audio.AudioSink;
 import androidx.media3.exoplayer.audio.DefaultAudioSink;
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 
 import com.dkanada.gramophone.network.JellyfinAuth;
 import com.dkanada.gramophone.R;
 import com.dkanada.gramophone.model.Song;
 import com.dkanada.gramophone.util.MusicUtil;
+import com.dkanada.gramophone.util.ReplayGainStore;
 import com.dkanada.gramophone.util.PreferenceUtil;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -56,6 +61,9 @@ public class LocalPlayer implements Playback {
     private final SimpleCache simpleCache;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ReplayGainAudioProcessor replayGainProcessor;
+
+    /** built by the renderers factory below, so it only exists once the player does */
+    private volatile ReplayGainAudioRenderer replayGainRenderer;
 
     private PlaybackListener listener;
 
@@ -166,6 +174,10 @@ public class LocalPlayer implements Playback {
 
         replayGainProcessor = new ReplayGainAudioProcessor();
 
+        PreferenceUtil preferences = PreferenceUtil.getInstance(context);
+        replayGainProcessor.setEnabled(preferences.getReplayGainEnabled());
+        replayGainProcessor.setPreAmpDb(preferences.getReplayGainPreAmp(), preferences.getReplayGainPreAmpNoTag());
+
         DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(context) {
             @Override
             protected AudioSink buildAudioSink(Context context,
@@ -175,6 +187,19 @@ public class LocalPlayer implements Playback {
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build();
+            }
+
+            // the renderer is what knows, early enough to matter, which track is starting
+            @Override
+            protected void buildAudioRenderers(Context context, int extensionRendererMode,
+                    MediaCodecSelector mediaCodecSelector, boolean enableDecoderFallback,
+                    AudioSink audioSink, Handler eventHandler,
+                    AudioRendererEventListener eventListener, ArrayList<Renderer> out) {
+                replayGainRenderer = new ReplayGainAudioRenderer(context, mediaCodecSelector,
+                        enableDecoderFallback, eventHandler, eventListener, audioSink,
+                        replayGainProcessor);
+
+                out.add(replayGainRenderer);
             }
         };
 
@@ -188,6 +213,12 @@ public class LocalPlayer implements Playback {
             .setMediaSourceFactory(new DefaultMediaSourceFactory(buildDataSourceFactory()))
             .setAudioAttributes(audioAttributes, true)
             .build();
+
+        // a figure that arrives after its track began still belongs to it
+        ReplayGainStore.setListener(id -> {
+            ReplayGainAudioRenderer renderer = replayGainRenderer;
+            if (renderer != null) renderer.onGainResolved(id);
+        });
 
         exoPlayer.addListener(eventListener);
         exoPlayer.prepare();
@@ -206,6 +237,9 @@ public class LocalPlayer implements Playback {
 
     @Override
     public void setQueue(List<Song> queue, int position, int progress, boolean resetCurrentSong) {
+        // learn how loud these are now, so the gain is in hand before a track reaches the sink
+        ReplayGainStore.ensure(queue);
+
         executorService.submit(() -> {
             List<MediaItem> mediaItems = createMediaItems(queue);
 

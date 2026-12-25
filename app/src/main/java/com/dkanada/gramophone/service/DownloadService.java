@@ -18,6 +18,7 @@ import com.dkanada.gramophone.service.notifications.DownloadNotification;
 import com.dkanada.gramophone.network.JellyfinAuth;
 import com.dkanada.gramophone.util.DownloadCache;
 import com.dkanada.gramophone.util.MusicUtil;
+import com.dkanada.gramophone.util.ReplayGainStore;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -81,6 +82,10 @@ public class DownloadService extends Service {
                 notification.ensureForeground();
                 List<Song> songs = intent.getParcelableArrayListExtra(EXTRA_SONGS);
                 if (songs != null) {
+                    // learn the loudness while there is still a connection, or these tracks
+                    // would play unnormalized for as long as they are only available offline
+                    ReplayGainStore.ensure(songs);
+
                     for (Song song : songs) {
                         if (App.getDatabase().cacheDao().isCached(song.id)) {
                             File existing = new File(MusicUtil.getFileUri(song));

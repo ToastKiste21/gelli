@@ -10,6 +10,7 @@ import com.dkanada.gramophone.R;
 import com.dkanada.gramophone.model.User;
 import com.dkanada.gramophone.util.PreferenceUtil;
 import com.dkanada.gramophone.util.QueryUtil;
+import com.dkanada.gramophone.util.ReplayGainStore;
 
 import org.jellyfin.apiclient.interaction.EmptyResponse;
 import org.jellyfin.apiclient.interaction.Response;
@@ -77,6 +78,7 @@ public final class LoginHelper {
                 // downloads made before this version have no metadata row yet
                 QueryUtil.backfillCachedSongs();
                 QueryUtil.fillAlbumArtists();
+                ReplayGainStore.sweepDownloads();
             }
 
             @Override

@@ -57,6 +57,9 @@ public class LocalPlayer implements Playback {
 
     private PlaybackListener listener;
 
+    // consecutive failures since the last item loaded, bounds how far an error may walk the queue
+    private int errorCount;
+
     private final ExecutorService executorService = Executors.newSingleThreadExecutor();
 
     // Cached values for thread-safe access from non-main threads
@@ -79,6 +82,7 @@ public class LocalPlayer implements Playback {
         @Override
         public void onPlaybackStateChanged(int state) {
             Log.i(TAG, String.format("onPlaybackStateChanged: %d", state));
+            if (state == Player.STATE_READY) errorCount = 0;
             updateCachedState();
             if (listener != null) listener.onStateChanged(state);
         }
@@ -105,12 +109,31 @@ public class LocalPlayer implements Playback {
 
         @Override
         public void onPlayerError(PlaybackException error) {
-            Log.i(TAG, String.format("onPlayerError: %s", error.getMessage()));
+            Log.i(TAG, String.format("onPlayerError: %s %s", error.getErrorCodeName(), error.getMessage()));
 
-            exoPlayer.clearMediaItems();
+            errorCount++;
+
+            // only the source of an item can be unplayable, decoder and audio errors must not walk the queue
+            boolean sourceError = error.errorCode >= PlaybackException.ERROR_CODE_IO_UNSPECIFIED
+                    && error.errorCode <= PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED;
+
+            // exoPlayer buffers while paused, so an error can arrive without the user asking for
+            // anything; walking the queue then would wake the cpu and skip tracks unprompted
+            if (!sourceError || !exoPlayer.getPlayWhenReady()
+                    || !exoPlayer.hasNextMediaItem() || errorCount >= exoPlayer.getMediaItemCount()) {
+                // the playlist is kept so the queue survives and can be prepared again later
+                exoPlayer.setPlayWhenReady(false);
+
+                Toast.makeText(context, context.getResources().getString(R.string.unplayable_file), Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            // items are never removed, so player indices stay aligned with the queue
+            exoPlayer.seekToNextMediaItem();
             exoPlayer.prepare();
 
-            Toast.makeText(context, context.getResources().getString(R.string.unplayable_file), Toast.LENGTH_SHORT).show();
+            // media3 reports this as a seek, which the service ignores, so the position is advanced here
+            if (listener != null) listener.onTrackChanged(Player.MEDIA_ITEM_TRANSITION_REASON_AUTO);
         }
     };
 
@@ -171,8 +194,11 @@ public class LocalPlayer implements Playback {
             List<MediaItem> mediaItems = createMediaItems(queue);
 
             mainHandler.post(() -> {
+                errorCount = 0;
+
                 if (resetCurrentSong) {
                     exoPlayer.setMediaItems(mediaItems, position, progress);
+                    prepareIfIdle();
                     return;
                 }
 
@@ -188,6 +214,7 @@ public class LocalPlayer implements Playback {
                 }
 
                 exoPlayer.addMediaItems(0, mediaItems.subList(0, position));
+                prepareIfIdle();
             });
         });
     }
@@ -228,11 +255,20 @@ public class LocalPlayer implements Playback {
         }).collect(Collectors.toList());
     }
 
+    // a failed item is left in the playlist, so the player stays idle until it is prepared again
+    private void prepareIfIdle() {
+        if (exoPlayer.getPlaybackState() == Player.STATE_IDLE) {
+            exoPlayer.prepare();
+        }
+    }
+
     @Override
     public void playSongAt(int position) {
         mainHandler.post(() -> {
             if (exoPlayer.getMediaItemCount() > 0) {
+                errorCount = 0;
                 exoPlayer.seekTo(Math.max(0, position) % exoPlayer.getMediaItemCount(), 0);
+                prepareIfIdle();
             }
         });
     }
@@ -298,7 +334,12 @@ public class LocalPlayer implements Playback {
 
     @Override
     public void start() {
-        mainHandler.post(() -> exoPlayer.setPlayWhenReady(true));
+        // a failed track leaves the player idle with the playlist intact, so every transport
+        // entry point has to be able to bring it back out of that state
+        mainHandler.post(() -> {
+            prepareIfIdle();
+            exoPlayer.setPlayWhenReady(true);
+        });
     }
 
     @Override
@@ -316,12 +357,18 @@ public class LocalPlayer implements Playback {
 
     @Override
     public void previous() {
-        mainHandler.post(() -> exoPlayer.seekToPreviousMediaItem());
+        mainHandler.post(() -> {
+            exoPlayer.seekToPreviousMediaItem();
+            prepareIfIdle();
+        });
     }
 
     @Override
     public void next() {
-        mainHandler.post(() -> exoPlayer.seekToNextMediaItem());
+        mainHandler.post(() -> {
+            exoPlayer.seekToNextMediaItem();
+            prepareIfIdle();
+        });
     }
 
     @Override

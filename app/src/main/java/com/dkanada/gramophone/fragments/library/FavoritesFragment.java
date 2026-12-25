@@ -4,6 +4,7 @@ import androidx.annotation.NonNull;
 
 import com.dkanada.gramophone.adapter.song.ShuffleButtonSongAdapter;
 import com.dkanada.gramophone.adapter.song.SongAdapter;
+import com.dkanada.gramophone.model.Song;
 
 import org.jellyfin.apiclient.model.querying.ItemFilter;
 import org.jellyfin.apiclient.model.querying.ItemQuery;
@@ -31,5 +32,11 @@ public class FavoritesFragment extends SongsFragment {
         }
 
         return adapter;
+    }
+
+    @Override
+    protected boolean includeCachedSong(Song song) {
+        // the offline equivalent of the favorite filter this fragment adds to the query
+        return song.favorite;
     }
 }

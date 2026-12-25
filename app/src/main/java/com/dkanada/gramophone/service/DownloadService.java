@@ -25,6 +25,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -74,6 +75,8 @@ public class DownloadService extends Service {
                         if (App.getDatabase().cacheDao().isCached(song.id)) {
                             File existing = new File(MusicUtil.getFileUri(song));
                             if (existing.exists() && existing.length() > 0) {
+                                // backfill metadata for downloads made before it was stored
+                                App.getDatabase().songDao().insertSongsIfAbsent(Collections.singletonList(song));
                                 showToast(getString(R.string.download_already_exists));
                                 continue;
                             }
@@ -160,6 +163,8 @@ public class DownloadService extends Service {
                     copyAndDelete(tempFile, audio);
                 }
 
+                // metadata first so a cache row always has a song row to join against
+                App.getDatabase().songDao().insertSongsIfAbsent(Collections.singletonList(song));
                 App.getDatabase().cacheDao().insertCache(new Cache(song));
                 DownloadCache.notifyChanged();
                 onDownloadFinished(song, true);

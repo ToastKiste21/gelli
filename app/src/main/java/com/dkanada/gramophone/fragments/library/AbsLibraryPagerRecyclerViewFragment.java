@@ -13,7 +13,9 @@ import androidx.annotation.StringRes;
 
 import com.dkanada.gramophone.App;
 import com.dkanada.gramophone.databinding.FragmentMainActivityRecyclerViewBinding;
+import com.dkanada.gramophone.helper.ConnectionState;
 import com.dkanada.gramophone.util.PreferenceUtil;
+import com.dkanada.gramophone.util.QueryUtil;
 import com.google.android.material.appbar.AppBarLayout;
 import com.google.android.material.appbar.AppBarLayout.OnOffsetChangedListener;
 import com.dkanada.gramophone.R;
@@ -32,6 +34,14 @@ public abstract class AbsLibraryPagerRecyclerViewFragment<A extends RecyclerView
     private int cachedPageSize = -1;
     private int lastOffset = Integer.MIN_VALUE;
 
+    /** strong field because ConnectionState holds its listeners weakly, like util/DownloadCache */
+    private final Runnable connectionListener = this::onConnectionChanged;
+
+    /** fires once the library list arrived, which is strictly after the online transition */
+    private final Runnable libraryListener = this::reload;
+
+    private boolean reloadPending;
+
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
         setHasOptionsMenu(true);
@@ -45,12 +55,50 @@ public abstract class AbsLibraryPagerRecyclerViewFragment<A extends RecyclerView
         super.onViewCreated(view, savedInstanceState);
 
         getLibraryFragment().addOnAppBarOffsetChangedListener(this);
+        ConnectionState.addListener(connectionListener);
+        QueryUtil.addLibraryListener(libraryListener);
 
         initAdapter();
         initLayoutManager();
         initQuery();
 
         initRecyclerView();
+
+        // the load below supersedes whatever an earlier connection change left pending
+        reloadPending = false;
+        loadItems(0);
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+
+        // retries a load that failed or was refused while this tab was in the background
+        reload();
+    }
+
+    /**
+     * Whatever a tab fell back to while the server was unreachable must not outlive the outage, so
+     * the real library gets to replace it as soon as there is one to ask for.
+     */
+    private void onConnectionChanged() {
+        // An outage must not discard a list that is already on screen. A tab with nothing to show
+        // must still react: the fragments are created before the first probe answers, so the very
+        // first load runs while the state is still optimistically online, fails, and only then does
+        // the state flip. Without this the tab would stay empty until it is recreated.
+        if (!ConnectionState.isOnline() && !reloadPending && adapter != null && adapter.getItemCount() > 0) return;
+
+        reloadPending = true;
+        reload();
+    }
+
+    private void reload() {
+        if (!reloadPending || !hasView()) return;
+
+        reloadPending = false;
+        query = createQuery();
+        loading = true;
+
         loadItems(0);
     }
 
@@ -127,6 +175,25 @@ public abstract class AbsLibraryPagerRecyclerViewFragment<A extends RecyclerView
 
     protected abstract void loadItems(int index);
 
+    /**
+     * Stops a tab pretending it is still loading. The empty message starts out hidden and is only
+     * ever shown from the adapter observer, which a request that never answered cannot reach.
+     *
+     * <p>Clearing loading also unblocks onOffsetChanged, which otherwise refuses to page for the
+     * rest of the fragment's life after a single failed request.
+     */
+    protected void onLoadFailed() {
+        loading = false;
+        reloadPending = true;
+
+        checkIsEmpty();
+    }
+
+    /** a connection change or a background read can arrive after the view is already gone */
+    protected boolean hasView() {
+        return binding != null;
+    }
+
     @Override
     public void onOffsetChanged(AppBarLayout appBarLayout, int i) {
         if (i == lastOffset) return;
@@ -160,10 +227,14 @@ public abstract class AbsLibraryPagerRecyclerViewFragment<A extends RecyclerView
     public void onDestroyView() {
         super.onDestroyView();
         getLibraryFragment().removeOnAppBarOffsetChangedListener(this);
+        ConnectionState.removeListener(connectionListener);
+        QueryUtil.removeLibraryListener(libraryListener);
         binding = null;
     }
 
     private void checkIsEmpty() {
+        if (binding == null) return;
+
         binding.empty.setText(getEmptyMessage());
         binding.empty.setVisibility(adapter == null || adapter.getItemCount() == 0 ? View.VISIBLE : View.GONE);
     }

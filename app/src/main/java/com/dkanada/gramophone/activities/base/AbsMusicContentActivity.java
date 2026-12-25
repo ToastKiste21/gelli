@@ -10,9 +10,9 @@ import android.os.Bundle;
 import androidx.annotation.NonNull;
 
 import com.dkanada.gramophone.App;
+import com.dkanada.gramophone.helper.ConnectionState;
 import com.dkanada.gramophone.helper.LoginHelper;
 import com.dkanada.gramophone.interfaces.StateListener;
-import com.dkanada.gramophone.util.NavigationUtil;
 
 public abstract class AbsMusicContentActivity extends AbsMusicPanelActivity implements StateListener {
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
@@ -22,14 +22,20 @@ public abstract class AbsMusicContentActivity extends AbsMusicPanelActivity impl
 
             switch(intent.getAction()) {
                 case LoginHelper.STATE_ONLINE:
-                    onStateOnline();
+                    dispatchState(true);
                     break;
                 case LoginHelper.STATE_OFFLINE:
-                    NavigationUtil.startLogin(context);
+                    dispatchState(false);
                     break;
             }
         }
     };
+
+    // ConnectionState holds listeners weakly, so this has to stay a field of the activity
+    private final Runnable connectionListener = () -> dispatchState(ConnectionState.isOnline());
+
+    // null until a state has actually reached the activity
+    private Boolean stateOnline;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -46,27 +52,74 @@ public abstract class AbsMusicContentActivity extends AbsMusicPanelActivity impl
             registerReceiver(receiver, filter);
         }
 
-        if (App.getApiClient() == null) {
-            LoginHelper.refresh(this);
-        } else {
-            onStateOnline();
+        // a probe can answer before this receiver exists, and a listener that is registered this
+        // early still misses nothing because onStart reads the state back
+        ConnectionState.addListener(connectionListener);
+
+        if (!isAuthenticated()) {
+            LoginHelper.probe(this);
         }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+
+        dispatchState(ConnectionState.isOnline());
     }
 
     @Override
     protected void onResume() {
         super.onResume();
 
-        if (App.getApiClient() == null) {
-            LoginHelper.refresh(this);
+        // coming back to the foreground is the user asking again, which is the only way out of
+        // offline mode on a device too old for the connectivity watcher
+        if (!isAuthenticated() || !ConnectionState.isOnline()) {
+            LoginHelper.probe(this);
         }
     }
 
     @Override
     protected void onDestroy() {
+        ConnectionState.removeListener(connectionListener);
         unregisterReceiver(receiver);
 
         super.onDestroy();
+    }
+
+    /**
+     * The shared api client is built when the process starts and is never null, so the two
+     * {@code App.getApiClient() == null} checks this replaces could not fire. The access token is
+     * what actually says whether a login or a probe has configured the client.
+     */
+    private boolean isAuthenticated() {
+        return App.getApiClient().getAccessToken() != null;
+    }
+
+    /**
+     * Hands a state to the activity, at most once per change.
+     *
+     * <p>Both hooks may commit fragment transactions, which throws once the instance state has
+     * been saved, and a probe can now answer while the activity is stopped. An update that arrives
+     * in that window is dropped and read back from {@link ConnectionState} in {@link #onStart()},
+     * which runs after the fragment manager has been told the state is no longer saved.
+     */
+    private void dispatchState(boolean online) {
+        if (isFinishing() || isDestroyed()) return;
+        if (getSupportFragmentManager().isStateSaved()) return;
+
+        // the state starts out online, so an activity created before the first probe answered
+        // would otherwise load with no credentials and never hear the answer
+        if (online && !isAuthenticated()) return;
+
+        if (stateOnline != null && stateOnline == online) return;
+        stateOnline = online;
+
+        if (online) {
+            onStateOnline();
+        } else {
+            onStateOffline();
+        }
     }
 
     @Override

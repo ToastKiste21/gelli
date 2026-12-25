@@ -35,6 +35,8 @@ import com.dkanada.gramophone.util.NavigationUtil;
 import com.dkanada.gramophone.util.PreferenceUtil;
 import com.simplecityapps.recyclerview_fastscroll.views.FastScrollRecyclerView;
 
+import java.io.File;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -82,8 +84,20 @@ public class SongAdapter extends AbsMultiSelectAdapter<SongAdapter.ViewHolder, S
      * indicator shows whatever the table held when this adapter was built.
      */
     public void refreshCachedIds() {
+        // dataSet is only ever mutated on the main thread, so it is snapshotted here rather than
+        // iterated from the executor
+        List<Song> visible = new ArrayList<>(dataSet);
+
         cacheExecutor.execute(() -> {
             Set<String> ids = new HashSet<>(App.getDatabase().cacheDao().getAllCachedIds());
+
+            // a cache row whose file is gone is a lie, and offline it is the difference between a
+            // song that plays and one that does not; only the rows on screen are worth the stat
+            for (Song song : visible) {
+                if (ids.contains(song.id) && !new File(MusicUtil.getFileUri(song)).exists()) {
+                    ids.remove(song.id);
+                }
+            }
 
             mainHandler.post(() -> {
                 if (ids.equals(cachedIds)) return;

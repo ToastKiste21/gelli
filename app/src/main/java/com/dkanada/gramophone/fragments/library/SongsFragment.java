@@ -1,5 +1,8 @@
 package com.dkanada.gramophone.fragments.library;
 
+import android.os.Handler;
+import android.os.Looper;
+
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.GridLayoutManager;
 
@@ -7,6 +10,7 @@ import com.dkanada.gramophone.App;
 import com.dkanada.gramophone.R;
 import com.dkanada.gramophone.adapter.song.ShuffleButtonSongAdapter;
 import com.dkanada.gramophone.adapter.song.SongAdapter;
+import com.dkanada.gramophone.helper.ConnectionState;
 import com.dkanada.gramophone.model.Song;
 import com.dkanada.gramophone.model.SortMethod;
 import com.dkanada.gramophone.model.SortOrder;
@@ -20,9 +24,18 @@ import org.jellyfin.apiclient.model.querying.ItemQuery;
 import org.jellyfin.apiclient.model.querying.ItemsResult;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class SongsFragment extends AbsLibraryPagerRecyclerViewCustomGridSizeFragment<SongAdapter, GridLayoutManager, ItemQuery> {
+    /** shared with the favorites tab so the two offline reads queue instead of racing */
+    private static final ExecutorService cacheExecutor = Executors.newSingleThreadExecutor();
+
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
     @NonNull
     @Override
     protected GridLayoutManager createLayoutManager() {
@@ -69,7 +82,7 @@ public class SongsFragment extends AbsLibraryPagerRecyclerViewCustomGridSizeFrag
         query.setRecursive(true);
         query.setLimit(PreferenceUtil.getInstance(App.getInstance()).getPageSize());
         query.setStartIndex(getAdapter().getItemCount());
-        query.setParentId(QueryUtil.currentLibrary.getId());
+        if (QueryUtil.currentLibrary != null) query.setParentId(QueryUtil.currentLibrary.getId());
 
         query.setSortBy(new String[]{PreferenceUtil.getInstance(App.getInstance()).getSongSortMethod().getApi()});
         query.setSortOrder(PreferenceUtil.getInstance(App.getInstance()).getSongSortOrder().getApi());
@@ -78,6 +91,13 @@ public class SongsFragment extends AbsLibraryPagerRecyclerViewCustomGridSizeFrag
 
     @Override
     protected void loadItems(int index) {
+        // these fragments build their queries by hand, so a dropped parent id does not mean the
+        // current library, it means every library the user can see
+        if (QueryUtil.currentLibrary == null) {
+            onLoadRefused(index);
+            return;
+        }
+
         ItemQuery query = getQuery();
         query.setStartIndex(index);
 
@@ -97,8 +117,88 @@ public class SongsFragment extends AbsLibraryPagerRecyclerViewCustomGridSizeFrag
             @Override
             public void onError(Exception exception) {
                 exception.printStackTrace();
+                onLoadRefused(index);
             }
         });
+    }
+
+    private void onLoadRefused(int index) {
+        // a later page has a list to fall back to already, and online an empty answer is the truth
+        if (index != 0 || ConnectionState.isOnline()) {
+            onLoadFailed();
+            return;
+        }
+
+        loadCachedItems();
+    }
+
+    /**
+     * The downloaded songs are the only library there is while the server is unreachable, and the
+     * songs table keeps every field needed to render them.
+     */
+    private void loadCachedItems() {
+        cacheExecutor.execute(() -> {
+            List<Song> songs = new ArrayList<>();
+            for (Song song : App.getDatabase().songDao().getCachedSongs()) {
+                if (includeCachedSong(song)) songs.add(song);
+            }
+
+            sortCachedItems(songs);
+
+            mainHandler.post(() -> {
+                if (!hasView()) return;
+
+                getAdapter().getDataSet().clear();
+                getAdapter().getDataSet().addAll(songs);
+
+                // paging stops here, but onConnectionChanged re-queries the server from scratch,
+                // so size and loading are both back in the server's hands once it answers again
+                size = songs.size();
+                loading = false;
+
+                getAdapter().notifyDataSetChanged();
+            });
+        });
+    }
+
+    /** the favorites tab narrows the offline list the way its filter narrows the query */
+    protected boolean includeCachedSong(Song song) {
+        return true;
+    }
+
+    /**
+     * SongAdapter.getSectionName reads its letter straight out of the sort preference, so a list
+     * handed over in table order would make the fast scroller lie about where it is.
+     */
+    private void sortCachedItems(List<Song> songs) {
+        Comparator<Song> comparator;
+        switch (PreferenceUtil.getInstance(App.getInstance()).getSongSortMethod()) {
+            case ALBUM:
+                comparator = (left, right) -> compareText(left.albumName, right.albumName);
+                break;
+            case ARTIST:
+                comparator = (left, right) -> compareText(left.artistName, right.artistName);
+                break;
+            case YEAR:
+                comparator = (left, right) -> Integer.compare(left.year, right.year);
+                break;
+            default:
+                comparator = (left, right) -> compareText(left.title, right.title);
+                break;
+        }
+
+        if (PreferenceUtil.getInstance(App.getInstance()).getSongSortOrder() == SortOrder.DESCENDING) {
+            comparator = Collections.reverseOrder(comparator);
+        }
+
+        Collections.sort(songs, comparator);
+    }
+
+    private static int compareText(String left, String right) {
+        if (left == null) return right == null ? 0 : -1;
+        if (right == null) return 1;
+
+        return left.compareToIgnoreCase(right);
     }
 
     @Override

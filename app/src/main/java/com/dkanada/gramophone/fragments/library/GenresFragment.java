@@ -41,13 +41,19 @@ public class GenresFragment extends AbsLibraryPagerRecyclerViewFragment<GenreAda
         query.setRecursive(true);
         query.setLimit(PreferenceUtil.getInstance(App.getInstance()).getPageSize());
         query.setStartIndex(getAdapter().getItemCount());
-        query.setParentId(QueryUtil.currentLibrary.getId());
+        if (QueryUtil.currentLibrary != null) query.setParentId(QueryUtil.currentLibrary.getId());
 
         return query;
     }
 
     @Override
     protected void loadItems(int index) {
+        // the query is built by hand, so no parent id means every library rather than this one
+        if (QueryUtil.currentLibrary == null) {
+            onLoadFailed();
+            return;
+        }
+
         ItemsByNameQuery query = getQuery();
         query.setStartIndex(index);
 
@@ -67,6 +73,7 @@ public class GenresFragment extends AbsLibraryPagerRecyclerViewFragment<GenreAda
             @Override
             public void onError(Exception exception) {
                 exception.printStackTrace();
+                onLoadFailed();
             }
         });
     }

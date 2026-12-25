@@ -3,14 +3,22 @@ package com.dkanada.gramophone;
 import android.annotation.SuppressLint;
 import android.app.Application;
 import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 
+import androidx.annotation.NonNull;
 import androidx.room.Room;
 
 import com.dkanada.gramophone.database.JellyDatabase;
 import com.google.android.material.color.DynamicColors;
 import com.dkanada.gramophone.helper.EventListener;
+import com.dkanada.gramophone.helper.LoginHelper;
 import com.dkanada.gramophone.network.JellyfinHttpClient;
 import com.dkanada.gramophone.network.JellyfinWebSocket;
 import com.dkanada.gramophone.util.PreferenceUtil;
@@ -25,11 +33,17 @@ import org.jellyfin.apiclient.logging.AndroidLogger;
 import org.jellyfin.apiclient.logging.ILogger;
 
 public class App extends Application {
+    // long enough to swallow the lost/available pair of a network handover
+    private static final long PROBE_DELAY = 500;
+
     private static App app;
 
     private static JellyDatabase database;
     private static ApiClient apiClient;
     private static JellyfinWebSocket webSocket;
+
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Runnable serverProbe = () -> LoginHelper.probe(this);
 
     @Override
     public void onCreate() {
@@ -53,6 +67,48 @@ public class App extends Application {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             new DynamicShortcutManager(this).initDynamicShortcuts();
         }
+
+        registerNetworkWatcher();
+    }
+
+    /**
+     * Re-probes the server whenever an internet capable network appears or disappears.
+     *
+     * <p>Neither callback is evidence by itself: one is delivered at registration for every
+     * network that is already up, and a wifi to mobile handover arrives as a loss followed by an
+     * availability. Both only mean "ask again", so they collapse into a single delayed probe and
+     * only its answer is allowed to change the connection state.
+     */
+    private void registerNetworkWatcher() {
+        ConnectivityManager manager = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (manager == null) return;
+
+        NetworkRequest request = new NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build();
+
+        try {
+            manager.registerNetworkCallback(request, new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(@NonNull Network network) {
+                    scheduleProbe();
+                }
+
+                @Override
+                public void onLost(@NonNull Network network) {
+                    scheduleProbe();
+                }
+            });
+        } catch (SecurityException exception) {
+            // ACCESS_NETWORK_STATE only reaches the merged manifest through a dependency, and the
+            // app still has to start if that ever changes
+            exception.printStackTrace();
+        }
+    }
+
+    private void scheduleProbe() {
+        mainHandler.removeCallbacks(serverProbe);
+        mainHandler.postDelayed(serverProbe, PROBE_DELAY);
     }
 
     public static JellyDatabase createDatabase(Context context) {

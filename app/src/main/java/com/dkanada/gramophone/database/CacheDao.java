@@ -23,6 +23,9 @@ public interface CacheDao {
     @Query("SELECT id FROM cache")
     List<String> getAllCachedIds();
 
+    @Query("SELECT id FROM cache WHERE id NOT IN (SELECT id FROM songs)")
+    List<String> getCachedIdsWithoutSong();
+
     @Query("DELETE FROM cache WHERE id = :id")
     void deleteCache(String id);
 }

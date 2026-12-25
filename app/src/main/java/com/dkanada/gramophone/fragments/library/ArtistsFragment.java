@@ -49,6 +49,8 @@ public class ArtistsFragment extends AbsLibraryPagerRecyclerViewCustomGridSizeFr
         query.setRecursive(true);
         query.setLimit(PreferenceUtil.getInstance(App.getInstance()).getPageSize());
         query.setStartIndex(getAdapter().getItemCount());
+        // null until MainActivity's library query lands; reopening from recents after process
+        // death creates these fragments from restored state before that happens
         if (QueryUtil.currentLibrary != null) query.setParentId(QueryUtil.currentLibrary.getId());
 
         query.setSortBy(new String[]{PreferenceUtil.getInstance(App.getInstance()).getArtistSortMethod().getApi()});
@@ -83,10 +85,14 @@ public class ArtistsFragment extends AbsLibraryPagerRecyclerViewCustomGridSizeFr
 
             @Override
             public void onError(Exception exception) {
-                exception.printStackTrace();
-                onLoadFailed();
+                onLoadFailed(exception);
             }
         });
+    }
+
+    @Override
+    protected int getLoadedCount() {
+        return getAdapter().getDataSet().size();
     }
 
     @Override

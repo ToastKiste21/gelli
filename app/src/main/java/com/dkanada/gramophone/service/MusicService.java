@@ -67,13 +67,13 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 import static androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_AUTO;
-import static androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED;
 import static androidx.media3.common.Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM;
 
 public class MusicService extends Service implements SharedPreferences.OnSharedPreferenceChangeListener {
@@ -160,8 +160,16 @@ public class MusicService extends Service implements SharedPreferences.OnSharedP
             notifyChange(STATE_CHANGED);
 
             if (state == Player.STATE_ENDED) {
+                // the end of the queue is the only other point where the reporting task has to stop
+                progressHandler.sendEmptyMessage(TRACK_ENDED);
+
                 playingNotification.stop();
                 releaseWakeLock();
+
+                if (pendingQuit) {
+                    pendingQuit = false;
+                    quit();
+                }
             }
         }
 
@@ -180,12 +188,33 @@ public class MusicService extends Service implements SharedPreferences.OnSharedP
         public void onTrackChanged(int reason) {
             acquireWakeLock(30000);
 
+            final boolean finishLastSong = reason == MEDIA_ITEM_TRANSITION_REASON_AUTO && pendingQuit;
+
             if (reason == MEDIA_ITEM_TRANSITION_REASON_AUTO) {
-                progressHandler.sendEmptyMessage(TRACK_CHANGED);
                 queueManager.setNextPosition();
-            } else if (reason == MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
+            }
+
+            if (finishLastSong) {
+                // the sleep timer was armed to stop once the song it was set on is over
+                pendingQuit = false;
+                quit();
+            } else {
+                // a manual change reports REASON_SEEK, so every reason has to be forwarded
                 progressHandler.sendEmptyMessage(TRACK_CHANGED);
             }
+
+            notifyChange(STATE_CHANGED);
+            notifyChange(META_CHANGED);
+        }
+
+        @Override
+        public void onTrackFailed() {
+            acquireWakeLock(30000);
+
+            // the queue advances exactly as it does for a finished song, but a file that would
+            // not play must never satisfy a sleep timer set to stop after the current song
+            queueManager.setNextPosition();
+            progressHandler.sendEmptyMessage(TRACK_CHANGED);
 
             notifyChange(STATE_CHANGED);
             notifyChange(META_CHANGED);
@@ -215,6 +244,8 @@ public class MusicService extends Service implements SharedPreferences.OnSharedP
         public void onReceive(final Context context, final Intent intent) {
             final String command = intent.getStringExtra(INTENT_EXTRA_WIDGET_NAME);
             final int[] ids = intent.getIntArrayExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS);
+
+            if (command == null) return;
 
             switch (command) {
                 case AppWidgetClassic.NAME:
@@ -463,6 +494,7 @@ public class MusicService extends Service implements SharedPreferences.OnSharedP
     }
 
     private void releaseResources() {
+        progressHandler.onStop();
         progressHandler.removeCallbacksAndMessages(null);
         progressHandlerThread.quitSafely();
 
@@ -471,6 +503,10 @@ public class MusicService extends Service implements SharedPreferences.OnSharedP
 
         playback.stop();
         mediaSession.release();
+
+        appWidgetAlbum.release(this);
+        appWidgetCard.release(this);
+        appWidgetClassic.release(this);
     }
 
     public boolean isPlaying() {
@@ -601,9 +637,8 @@ public class MusicService extends Service implements SharedPreferences.OnSharedP
     }
 
     public void pause() {
-        if (playback.isPlaying()) {
-            playback.pause();
-        }
+        // a transient focus loss keeps playWhenReady set, so isPlaying() would swallow the pause
+        playback.pause();
     }
 
     public void play() {
@@ -744,10 +779,15 @@ public class MusicService extends Service implements SharedPreferences.OnSharedP
     }
 
     private static final class ProgressHandler extends Handler {
+        // the gain fetch blocks, so it runs on a thread of its own instead of the handler thread
+        private static final ExecutorService GAIN_EXECUTOR = Executors.newSingleThreadExecutor();
+
         private final WeakReference<MusicService> mService;
 
         private ScheduledExecutorService executorService;
         private Future<?> task;
+
+        private volatile String markedItemId;
 
         public ProgressHandler(MusicService service, Looper looper) {
             super(looper);
@@ -760,15 +800,20 @@ public class MusicService extends Service implements SharedPreferences.OnSharedP
             MusicService service = mService.get();
             if (service == null) return;
 
-            Song song = service.queueManager.getCurrentSong();
-            if (song == null) return;
-
             switch (msg.what) {
                 case TRACK_STARTED:
+                    if (service.queueManager.getCurrentSong() == null) break;
+
                     onStart();
                     onNext();
                     break;
                 case TRACK_CHANGED:
+                    if (service.queueManager.getCurrentSong() == null) break;
+
+                    // the task is stopped at the end of the queue, and the next song can
+                    // start without a ready change because playWhenReady never went false
+                    if (task == null || task.isCancelled() || task.isDone()) onStart();
+
                     onNext();
                     break;
                 case TRACK_ENDED:
@@ -808,9 +853,19 @@ public class MusicService extends Service implements SharedPreferences.OnSharedP
                 boolean rgEnabled = prefs.getReplayGainEnabled();
                 processor.setEnabled(rgEnabled);
                 if (rgEnabled) {
-                    float gain = ReplayGainFetcher.fetchNormalizationGain(current.id);
-                    processor.setGainDb(gain);
-                    processor.setPreAmpDb(gain != 0f ? prefs.getReplayGainPreAmp() : prefs.getReplayGainPreAmpNoTag());
+                    final String itemId = current.id;
+
+                    GAIN_EXECUTOR.execute(() -> {
+                        float gain = ReplayGainFetcher.fetchNormalizationGain(itemId);
+
+                        // the processor is shared, so a late result must not land on another song
+                        MusicService target = mService.get();
+                        Song playing = target != null ? target.queueManager.getCurrentSong() : null;
+                        if (playing == null || !itemId.equals(playing.id)) return;
+
+                        processor.setGainDb(gain);
+                        processor.setPreAmpDb(gain != 0f ? prefs.getReplayGainPreAmp() : prefs.getReplayGainPreAmpNoTag());
+                    });
                 } else {
                     processor.setGainDb(0f);
                 }
@@ -829,7 +884,8 @@ public class MusicService extends Service implements SharedPreferences.OnSharedP
 
             long progress = service.getSongProgressMillis();
             double duration = service.getSongDurationMillis();
-            if (duration > 0 && progress / duration > 0.9) {
+            if (duration > 0 && progress / duration > 0.9 && !current.id.equals(markedItemId)) {
+                markedItemId = current.id;
                 App.getApiClient().MarkPlayedAsync(current.id, user, time, new Response<>());
             }
 

@@ -2,14 +2,17 @@ package com.dkanada.gramophone.util;
 
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.text.TextUtils;
 import android.util.Log;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.FileProvider;
 
 import com.dkanada.gramophone.App;
+import com.dkanada.gramophone.BuildConfig;
 import com.dkanada.gramophone.R;
 import com.dkanada.gramophone.model.Album;
 import com.dkanada.gramophone.model.Artist;
@@ -22,6 +25,7 @@ import org.jellyfin.apiclient.interaction.Response;
 import org.jellyfin.apiclient.model.dto.UserItemDataDto;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Collectors;
@@ -79,12 +83,31 @@ public class MusicUtil {
     }
 
     public static String getFileUri(Song song) {
-        File root = new File(PreferenceUtil.getInstance(App.getInstance()).getLocationDownload(), "music");
+        File root = getDownloadRoot();
 
-        String path = "/" + ascii(song.artistName) + "/" + ascii(song.albumName);
-        String name = "/" + song.discNumber + "." + song.trackNumber + " - " + ascii(song.title) + "." + song.container;
+        String path = "/" + component(song.artistName) + "/" + component(song.albumName);
+        String name = "/" + song.discNumber + "." + song.trackNumber + " - " + ascii(song.title) + "." + container(song.container);
 
         return root + path + name;
+    }
+
+    @NonNull
+    public static File getDownloadRoot() {
+        return new File(PreferenceUtil.getInstance(App.getInstance()).getLocationDownload(), "music");
+    }
+
+    /**
+     * Checks that a path built from server supplied names really is inside the download directory.
+     * Anything that writes to or deletes a download has to ask this first.
+     */
+    public static boolean isInsideDownloadRoot(File file) {
+        try {
+            String root = getDownloadRoot().getCanonicalPath();
+            return file.getCanonicalPath().startsWith(root + File.separator);
+        } catch (IOException e) {
+            e.printStackTrace();
+            return false;
+        }
     }
 
     @NonNull
@@ -92,19 +115,64 @@ public class MusicUtil {
         return string == null ? "Unknown" : string.replaceAll("[\\x00-\\x1F\\x22\\x2A\\x2F\\x3A\\x3C\\x3E\\x3F\\x5C\\x7C\\x7F]", "");
     }
 
+    /**
+     * Artist and album names become directory names. {@link #ascii(String)} removes the separators
+     * but keeps dot segments, so a name of ".." would walk out of the download directory. Every
+     * other name is passed through unchanged, otherwise existing downloads could not be found.
+     *
+     * <p>That includes a name the filter empties out, such as an album called "?". Earlier
+     * versions wrote those to a path with an empty segment, which the file system collapses, and
+     * renaming them here would hide every one of those downloads.
+     */
+    @NonNull
+    private static String component(String string) {
+        String value = ascii(string);
+        if (value.equals(".") || value.equals("..")) return "Unknown";
+
+        return value;
+    }
+
+    /**
+     * The container is part of the file name and only needs the character filter. A missing one
+     * stays the literal "null" of the previous string concatenation so those downloads still
+     * resolve to the same path.
+     *
+     * <p>Missing means null or empty: a Song built from a server response carries "" for an item
+     * the server has not probed, while the same song read back out of Room carries null, and the
+     * two have to name the same file.
+     */
+    @NonNull
+    private static String container(String string) {
+        return string == null || string.isEmpty() ? "null" : ascii(string);
+    }
+
     public static boolean deleteDownload(Song song) {
         File audio = new File(getFileUri(song));
-        boolean fileDeleted = !audio.exists() || audio.delete();
+        boolean fileDeleted = isInsideDownloadRoot(audio) && (!audio.exists() || audio.delete());
+
+        // dropping the row while the file stays would strand the file: nothing else knows it is
+        // there, and the song would look undownloaded while the space remains taken
+        if (!fileDeleted) return false;
+
         App.getDatabase().cacheDao().deleteCache(song.id);
         DownloadCache.notifyChanged();
-        return fileDeleted;
+        return true;
     }
 
     @NonNull
     public static Intent createShareSongFileIntent(@NonNull final Song song, Context context) {
+        File audio = new File(getFileUri(song));
+
         try {
-            return new Intent();
+            Uri uri = FileProvider.getUriForFile(context, BuildConfig.APPLICATION_ID, audio);
+
+            return new Intent()
+                    .setAction(Intent.ACTION_SEND)
+                    .putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    .setType("audio/*");
         } catch (IllegalArgumentException e) {
+            // a custom download location can be outside of every path in provider_paths
             e.printStackTrace();
             Toast.makeText(context, R.string.error_share_file, Toast.LENGTH_SHORT).show();
             return new Intent();
@@ -195,6 +263,9 @@ public class MusicUtil {
     }
 
     public static void toggleFavorite(Song song) {
+        final boolean previous = song.favorite;
+
+        // the caller refreshes its icon from the flag as soon as this returns
         song.favorite = !song.favorite;
 
         String user = App.getApiClient().getCurrentUserId();
@@ -207,6 +278,10 @@ public class MusicUtil {
                 @Override
                 public void onError(Exception exception) {
                     exception.printStackTrace();
+
+                    // nothing was recorded on the server, so stop claiming otherwise
+                    song.favorite = previous;
+                    Toast.makeText(App.getInstance(), R.string.error_unexpected, Toast.LENGTH_SHORT).show();
                 }
             }
         );

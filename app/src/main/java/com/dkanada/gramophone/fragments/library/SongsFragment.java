@@ -14,6 +14,7 @@ import com.dkanada.gramophone.helper.ConnectionState;
 import com.dkanada.gramophone.model.Song;
 import com.dkanada.gramophone.model.SortMethod;
 import com.dkanada.gramophone.model.SortOrder;
+import com.dkanada.gramophone.util.MusicUtil;
 import com.dkanada.gramophone.util.PreferenceUtil;
 import com.dkanada.gramophone.util.QueryUtil;
 
@@ -23,6 +24,7 @@ import org.jellyfin.apiclient.model.querying.ItemFields;
 import org.jellyfin.apiclient.model.querying.ItemQuery;
 import org.jellyfin.apiclient.model.querying.ItemsResult;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -82,6 +84,8 @@ public class SongsFragment extends AbsLibraryPagerRecyclerViewCustomGridSizeFrag
         query.setRecursive(true);
         query.setLimit(PreferenceUtil.getInstance(App.getInstance()).getPageSize());
         query.setStartIndex(getAdapter().getItemCount());
+        // null until MainActivity's library query lands; reopening from recents after process
+        // death creates these fragments from restored state before that happens
         if (QueryUtil.currentLibrary != null) query.setParentId(QueryUtil.currentLibrary.getId());
 
         query.setSortBy(new String[]{PreferenceUtil.getInstance(App.getInstance()).getSongSortMethod().getApi()});
@@ -94,7 +98,7 @@ public class SongsFragment extends AbsLibraryPagerRecyclerViewCustomGridSizeFrag
         // these fragments build their queries by hand, so a dropped parent id does not mean the
         // current library, it means every library the user can see
         if (QueryUtil.currentLibrary == null) {
-            onLoadRefused(index);
+            onLoadRefused(index, null);
             return;
         }
 
@@ -116,13 +120,16 @@ public class SongsFragment extends AbsLibraryPagerRecyclerViewCustomGridSizeFrag
 
             @Override
             public void onError(Exception exception) {
-                exception.printStackTrace();
-                onLoadRefused(index);
+                onLoadRefused(index, exception);
             }
         });
     }
 
-    private void onLoadRefused(int index) {
+    /** the exception is null when the request was never sent, which is not an error to report */
+    private void onLoadRefused(int index, Exception exception) {
+        // reported here so the offline route below records it too, and only once
+        if (exception != null) exception.printStackTrace();
+
         // a later page has a list to fall back to already, and online an empty answer is the truth
         if (index != 0 || ConnectionState.isOnline()) {
             onLoadFailed();
@@ -140,6 +147,12 @@ public class SongsFragment extends AbsLibraryPagerRecyclerViewCustomGridSizeFrag
         cacheExecutor.execute(() -> {
             List<Song> songs = new ArrayList<>();
             for (Song song : App.getDatabase().songDao().getCachedSongs()) {
+                // A cache row only says a download once finished, not that the file is still
+                // there. Nothing ever reconciles the two, so rows outlive their files whenever
+                // the download location changes or the app's data is replaced. Listing those
+                // offline would fill the library with songs that cannot play.
+                if (!new File(MusicUtil.getFileUri(song)).exists()) continue;
+
                 if (includeCachedSong(song)) songs.add(song);
             }
 
@@ -199,6 +212,11 @@ public class SongsFragment extends AbsLibraryPagerRecyclerViewCustomGridSizeFrag
         if (right == null) return 1;
 
         return left.compareToIgnoreCase(right);
+    }
+
+    @Override
+    protected int getLoadedCount() {
+        return getAdapter().getDataSet().size();
     }
 
     @Override

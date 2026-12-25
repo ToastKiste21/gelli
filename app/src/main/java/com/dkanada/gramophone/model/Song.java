@@ -82,13 +82,17 @@ public class Song implements Parcelable {
 
         this.favorite = itemDto.getUserData() != null && itemDto.getUserData().getIsFavorite();
 
+        // the server reports neither for an item it has not probed, callers never expect null
+        this.container = "";
+        this.codec = "";
+
         if (itemDto.getMediaSources() != null && itemDto.getMediaSources().get(0) != null) {
             MediaSourceInfo source = itemDto.getMediaSources().get(0);
 
             this.path = source.getPath();
             this.size = source.getSize() != null ? source.getSize() : 0;
 
-            this.container = source.getContainer();
+            this.container = source.getContainer() != null ? source.getContainer() : "";
             this.bitRate = source.getBitrate() != null ? source.getBitrate() : 0;
 
             this.supportsTranscoding = source.getSupportsTranscoding();
@@ -96,7 +100,7 @@ public class Song implements Parcelable {
             if (source.getMediaStreams() != null && source.getMediaStreams().size() != 0) {
                 MediaStream stream = source.getMediaStreams().get(0);
 
-                this.codec = stream.getCodec();
+                this.codec = stream.getCodec() != null ? stream.getCodec() : "";
                 this.sampleRate = stream.getSampleRate() != null ? stream.getSampleRate() : 0;
                 this.bitDepth = stream.getBitDepth() != null ? stream.getBitDepth() : 0;
                 this.channels = stream.getChannels() != null ? stream.getChannels() : 0;

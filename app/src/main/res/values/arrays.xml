@@ -53,7 +53,7 @@
     </string-array>
 
     <string-array name="pref_cache_size_titles">
-        <item>@string/unlimited</item>
+        <item>10GB</item>
         <item>2GB</item>
         <item>1GB</item>
         <item>400MB</item>

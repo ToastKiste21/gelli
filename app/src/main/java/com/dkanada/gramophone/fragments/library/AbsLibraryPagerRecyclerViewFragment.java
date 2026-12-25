@@ -66,6 +66,8 @@ public abstract class AbsLibraryPagerRecyclerViewFragment<A extends RecyclerView
 
         // the load below supersedes whatever an earlier connection change left pending
         reloadPending = false;
+        requestedIndex = -1;
+        loading = true;
         loadItems(0);
     }
 
@@ -86,7 +88,7 @@ public abstract class AbsLibraryPagerRecyclerViewFragment<A extends RecyclerView
         // must still react: the fragments are created before the first probe answers, so the very
         // first load runs while the state is still optimistically online, fails, and only then does
         // the state flip. Without this the tab would stay empty until it is recreated.
-        if (!ConnectionState.isOnline() && !reloadPending && adapter != null && adapter.getItemCount() > 0) return;
+        if (!ConnectionState.isOnline() && !reloadPending && adapter != null && getLoadedCount() > 0) return;
 
         reloadPending = true;
         reload();
@@ -96,6 +98,7 @@ public abstract class AbsLibraryPagerRecyclerViewFragment<A extends RecyclerView
         if (!reloadPending || !hasView()) return;
 
         reloadPending = false;
+        requestedIndex = -1;
         query = createQuery();
         loading = true;
 
@@ -133,6 +136,11 @@ public abstract class AbsLibraryPagerRecyclerViewFragment<A extends RecyclerView
     protected void invalidateAdapter() {
         initAdapter();
         initQuery();
+
+        // the reload replaces the data set, so pagination has to be blocked until it
+        // lands or a scroll callback would request a page against the stale size
+        loading = true;
+        requestedIndex = -1;
 
         binding.recyclerView.setAdapter(adapter);
         loadItems(0);
@@ -175,6 +183,20 @@ public abstract class AbsLibraryPagerRecyclerViewFragment<A extends RecyclerView
 
     protected abstract void loadItems(int index);
 
+    // the adapter item count can include extra views like the shuffle button, so the
+    // number of loaded items has to be taken from the data set instead
+    protected abstract int getLoadedCount();
+
+    /** offset of the page already requested, so an empty response is not asked for forever */
+    private int requestedIndex = -1;
+
+    /** a request that came back with an error, reported and then treated like any other failure */
+    protected void onLoadFailed(Exception exception) {
+        exception.printStackTrace();
+
+        onLoadFailed();
+    }
+
     /**
      * Stops a tab pretending it is still loading. The empty message starts out hidden and is only
      * ever shown from the adapter observer, which a request that never answered cannot reach.
@@ -186,6 +208,9 @@ public abstract class AbsLibraryPagerRecyclerViewFragment<A extends RecyclerView
         loading = false;
         reloadPending = true;
 
+        // the failed offset has to be requestable again or paging stops at it for good
+        requestedIndex = -1;
+
         checkIsEmpty();
     }
 
@@ -196,10 +221,12 @@ public abstract class AbsLibraryPagerRecyclerViewFragment<A extends RecyclerView
 
     @Override
     public void onOffsetChanged(AppBarLayout appBarLayout, int i) {
-        if (i == lastOffset) return;
-        lastOffset = i;
-
-        binding.container.setPadding(binding.container.getPaddingLeft(), binding.container.getPaddingTop(), binding.container.getPaddingRight(), getLibraryFragment().getTotalAppBarScrollingRange() + i);
+        // only the padding depends on the offset, the pagination check below has to run
+        // on every callback because it is the only place that requests another page
+        if (i != lastOffset) {
+            lastOffset = i;
+            binding.container.setPadding(binding.container.getPaddingLeft(), binding.container.getPaddingTop(), binding.container.getPaddingRight(), getLibraryFragment().getTotalAppBarScrollingRange() + i);
+        }
 
         if (loading) return;
 
@@ -214,12 +241,17 @@ public abstract class AbsLibraryPagerRecyclerViewFragment<A extends RecyclerView
             cachedPageSize = PreferenceUtil.getInstance(App.getInstance()).getPageSize();
         }
 
-        int total = getAdapter().getItemCount();
+        int total = getLoadedCount();
         if (last > total - cachedPageSize / 2 && total < size) {
+            // the server can report a total it then does not deliver; without this the same
+            // offset would be requested again on every layout pass, forever
+            if (total == requestedIndex) return;
+            requestedIndex = total;
+
             query = createQuery();
             loading = true;
 
-            loadItems(getAdapter().getItemCount());
+            loadItems(total);
         }
     }
 
@@ -229,6 +261,10 @@ public abstract class AbsLibraryPagerRecyclerViewFragment<A extends RecyclerView
         getLibraryFragment().removeOnAppBarOffsetChangedListener(this);
         ConnectionState.removeListener(connectionListener);
         QueryUtil.removeLibraryListener(libraryListener);
+
+        // the fragment outlives its view inside the view pager
+        lastOffset = Integer.MIN_VALUE;
+        cachedPageSize = -1;
         binding = null;
     }
 

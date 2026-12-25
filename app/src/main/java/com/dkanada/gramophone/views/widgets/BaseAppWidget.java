@@ -15,7 +15,6 @@ import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
-import android.os.Build;
 import android.util.Log;
 import android.widget.RemoteViews;
 
@@ -31,24 +30,25 @@ import com.dkanada.gramophone.util.MusicUtil;
 import java.util.Arrays;
 
 public abstract class BaseAppWidget extends AppWidgetProvider {
-    public static final String NAME = "widget.base";
-
     public int imageSize = 0;
     public float cardRadius = 0f;
 
     @Override
     public void onUpdate(final Context context, final AppWidgetManager appWidgetManager, final int[] appWidgetIds) {
-        Log.i(NAME, String.format("onUpdate: %s", Arrays.toString(appWidgetIds)));
+        Log.i(getWidgetName(), String.format("onUpdate: %s", Arrays.toString(appWidgetIds)));
         reset(context, appWidgetIds);
 
         final Intent updateIntent = new Intent(MusicService.INTENT_EXTRA_WIDGET_UPDATE);
 
-        updateIntent.putExtra(MusicService.INTENT_EXTRA_WIDGET_NAME, NAME);
+        updateIntent.putExtra(MusicService.INTENT_EXTRA_WIDGET_NAME, getWidgetName());
         updateIntent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, appWidgetIds);
         updateIntent.addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY);
 
         context.sendBroadcast(updateIntent);
     }
+
+    // the per subclass name that MusicService matches in its widget update receiver
+    abstract protected String getWidgetName();
 
     abstract protected void reset(final Context context, final int[] appWidgetIds);
 
@@ -62,6 +62,9 @@ public abstract class BaseAppWidget extends AppWidgetProvider {
         if (appWidgetIds == null) {
             appWidgetIds = appWidgetManager.getAppWidgetIds(componentName);
         }
+
+        // without a placed widget there is nothing to load an image for
+        if (appWidgetIds.length == 0) return;
 
         Song song = service.queueManager.getCurrentSong();
         if (song != null && (what.equals(MusicService.STATE_CHANGED) || what.equals(MusicService.META_CHANGED))) {
@@ -103,11 +106,10 @@ public abstract class BaseAppWidget extends AppWidgetProvider {
         Intent intent = new Intent(action);
 
         intent.setComponent(serviceName);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            return PendingIntent.getForegroundService(context, 0, intent, PendingIntent.FLAG_IMMUTABLE);
-        } else {
-            return PendingIntent.getService(context, 0, intent, PendingIntent.FLAG_IMMUTABLE);
-        }
+
+        // a promised foreground start the service cannot honour is killed with
+        // ForegroundServiceDidNotStartInTimeException, so only a plain start is requested
+        return PendingIntent.getService(context, 0, intent, PendingIntent.FLAG_IMMUTABLE);
     }
 
     protected Bitmap createRoundedBitmap(Bitmap bitmap, int width, int height, float tl, float tr, float bl, float br) {

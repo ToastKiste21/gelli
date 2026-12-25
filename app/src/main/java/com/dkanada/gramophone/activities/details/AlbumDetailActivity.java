@@ -30,6 +30,7 @@ import com.dkanada.gramophone.model.Artist;
 import com.dkanada.gramophone.model.Song;
 import com.dkanada.gramophone.util.MusicUtil;
 import com.dkanada.gramophone.util.NavigationUtil;
+import com.dkanada.gramophone.helper.OfflineLibrary;
 import com.dkanada.gramophone.util.QueryUtil;
 
 import org.jellyfin.apiclient.model.querying.ItemQuery;
@@ -71,6 +72,34 @@ public class AlbumDetailActivity extends AbsMusicContentActivity implements Pale
         QueryUtil.getSongs(query, media -> {
             album.songs = media;
             setAlbum(album);
+        });
+    }
+
+    /**
+     * The songs of this album that are downloaded, which is all this screen can show while the
+     * server is out of reach. Without this the screen stays on whatever it was opened with, and
+     * an album reached from the offline list was built from exactly these songs anyway.
+     */
+    @Override
+    public void onStateOffline() {
+        final int current = getStateGeneration();
+
+        OfflineLibrary.execute(() -> {
+            List<Song> songs = OfflineLibrary.songsOfAlbum(album.id);
+
+            OfflineLibrary.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+
+                // the connection may have come back while this read was running
+                if (current != getStateGeneration()) return;
+
+                // nothing downloaded off this album, so the screen keeps what it was opened with
+                // rather than claiming no songs above a list that still shows them
+                if (songs.isEmpty()) return;
+
+                album.songs = songs;
+                setAlbum(album);
+            });
         });
     }
 

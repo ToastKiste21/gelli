@@ -42,6 +42,13 @@ public abstract class AbsLibraryPagerRecyclerViewFragment<A extends RecyclerView
 
     private boolean reloadPending;
 
+    /**
+     * Counts the restarts of the list. A background read hands its result back long after it was
+     * asked for, and by then the server may have answered: the result of an older generation is
+     * dropped rather than written over a list that has moved on.
+     */
+    private int generation;
+
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
         setHasOptionsMenu(true);
@@ -68,6 +75,7 @@ public abstract class AbsLibraryPagerRecyclerViewFragment<A extends RecyclerView
         reloadPending = false;
         requestedIndex = -1;
         loading = true;
+        generation++;
         loadItems(0);
     }
 
@@ -99,6 +107,7 @@ public abstract class AbsLibraryPagerRecyclerViewFragment<A extends RecyclerView
 
         reloadPending = false;
         requestedIndex = -1;
+        generation++;
         query = createQuery();
         loading = true;
 
@@ -141,6 +150,7 @@ public abstract class AbsLibraryPagerRecyclerViewFragment<A extends RecyclerView
         // lands or a scroll callback would request a page against the stale size
         loading = true;
         requestedIndex = -1;
+        generation++;
 
         binding.recyclerView.setAdapter(adapter);
         loadItems(0);
@@ -186,6 +196,11 @@ public abstract class AbsLibraryPagerRecyclerViewFragment<A extends RecyclerView
     // the adapter item count can include extra views like the shuffle button, so the
     // number of loaded items has to be taken from the data set instead
     protected abstract int getLoadedCount();
+
+    /** taken before a background read starts and checked again before its result is used */
+    protected int getGeneration() {
+        return generation;
+    }
 
     /** offset of the page already requested, so an empty response is not asked for forever */
     private int requestedIndex = -1;

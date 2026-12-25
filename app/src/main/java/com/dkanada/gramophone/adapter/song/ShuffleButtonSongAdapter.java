@@ -11,10 +11,13 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.dkanada.gramophone.util.PreferenceUtil;
 import com.dkanada.gramophone.util.ShortcutUtil;
 import com.dkanada.gramophone.R;
+import com.dkanada.gramophone.helper.ConnectionState;
+import com.dkanada.gramophone.helper.OfflineLibrary;
 import com.dkanada.gramophone.helper.MusicPlayerRemote;
 import com.dkanada.gramophone.interfaces.CabHolder;
 import com.dkanada.gramophone.model.Song;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public class ShuffleButtonSongAdapter extends AbsOffsetSongAdapter {
@@ -76,10 +79,30 @@ public class ShuffleButtonSongAdapter extends AbsOffsetSongAdapter {
             super(itemView);
         }
 
+        /** the server picks the random order online, offline the downloads are all there is */
+        private void shuffleDownloads() {
+            OfflineLibrary.execute(() -> {
+                List<Song> songs = new ArrayList<>();
+                for (Song song : OfflineLibrary.songs()) {
+                    if (!isFavorite || song.favorite) songs.add(song);
+                }
+
+                OfflineLibrary.post(() -> {
+                    if (songs.isEmpty()) return;
+
+                    MusicPlayerRemote.openAndShuffleQueue(songs, true);
+                });
+            });
+        }
+
         @Override
         public void onClick(View v) {
             if (getItemViewType() == OFFSET_ITEM) {
-                ShortcutUtil.getShuffle((media) -> MusicPlayerRemote.openAndShuffleQueue(media, true), isFavorite);
+                if (ConnectionState.isOnline()) {
+                    ShortcutUtil.getShuffle((media) -> MusicPlayerRemote.openAndShuffleQueue(media, true), isFavorite);
+                } else {
+                    shuffleDownloads();
+                }
             }
 
             super.onClick(v);

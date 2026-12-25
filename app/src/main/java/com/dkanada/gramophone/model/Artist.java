@@ -47,15 +47,28 @@ public class Artist implements Parcelable {
         this.id = album.artistId;
         this.name = album.artistName;
         this.primary = this.id;
+
+        init();
     }
 
     public Artist(Song song) {
         this.id = song.artistId;
         this.name = song.artistName;
         this.primary = this.id;
+
+        init();
     }
 
     public Artist() {
+        init();
+    }
+
+    /**
+     * An artist with a null list is a crash waiting for the first screen that reads it, and
+     * MusicUtil.getArtistInfoString reads genres without asking.
+     */
+    private void init() {
+        this.genres = new ArrayList<>();
         this.albums = new ArrayList<>();
         this.songs = new ArrayList<>();
     }

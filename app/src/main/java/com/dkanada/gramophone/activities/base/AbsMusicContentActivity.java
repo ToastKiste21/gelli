@@ -104,6 +104,14 @@ public abstract class AbsMusicContentActivity extends AbsMusicPanelActivity impl
      * in that window is dropped and read back from {@link ConnectionState} in {@link #onStart()},
      * which runs after the fragment manager has been told the state is no longer saved.
      */
+    /** counts the state changes, so a background read knows whether its answer is still wanted */
+    private int stateGeneration;
+
+    /** taken before a background read starts and checked again before its result is used */
+    protected int getStateGeneration() {
+        return stateGeneration;
+    }
+
     private void dispatchState(boolean online) {
         if (isFinishing() || isDestroyed()) return;
         if (getSupportFragmentManager().isStateSaved()) return;
@@ -114,6 +122,7 @@ public abstract class AbsMusicContentActivity extends AbsMusicPanelActivity impl
 
         if (stateOnline != null && stateOnline == online) return;
         stateOnline = online;
+        stateGeneration++;
 
         if (online) {
             onStateOnline();

@@ -9,6 +9,8 @@ import com.dkanada.gramophone.R;
 import com.dkanada.gramophone.adapter.artist.ArtistAdapter;
 import com.dkanada.gramophone.model.SortMethod;
 import com.dkanada.gramophone.model.SortOrder;
+import com.dkanada.gramophone.helper.ConnectionState;
+import com.dkanada.gramophone.helper.OfflineLibrary;
 import com.dkanada.gramophone.model.Artist;
 import com.dkanada.gramophone.util.PreferenceUtil;
 import com.dkanada.gramophone.util.QueryUtil;
@@ -63,7 +65,7 @@ public class ArtistsFragment extends AbsLibraryPagerRecyclerViewCustomGridSizeFr
     protected void loadItems(int index) {
         // the query is built by hand, so no parent id means every library rather than this one
         if (QueryUtil.currentLibrary == null) {
-            onLoadFailed();
+            onLoadRefused(index, null);
             return;
         }
 
@@ -85,8 +87,49 @@ public class ArtistsFragment extends AbsLibraryPagerRecyclerViewCustomGridSizeFr
 
             @Override
             public void onError(Exception exception) {
-                onLoadFailed(exception);
+                onLoadRefused(index, exception);
             }
+        });
+    }
+
+    /** the exception is null when the request was never sent, which is not an error to report */
+    private void onLoadRefused(int index, Exception exception) {
+        if (exception != null) exception.printStackTrace();
+
+        // a later page has a list to fall back to already, and online an empty answer is the truth
+        if (index != 0 || ConnectionState.isOnline()) {
+            onLoadFailed();
+            return;
+        }
+
+        loadCachedItems();
+    }
+
+    /**
+     * Without a server the artists are the ones the downloaded songs came from.
+     *
+     * <p>The songs table carries the artist it belongs to of every song, so nothing beyond the downloads
+     * themselves has to be stored for this.
+     */
+    private void loadCachedItems() {
+        final int current = getGeneration();
+
+        OfflineLibrary.execute(() -> {
+            List<Artist> items = OfflineLibrary.artists();
+
+            OfflineLibrary.post(() -> {
+                // the server may have answered while this read was running
+                if (!hasView() || current != getGeneration()) return;
+
+                getAdapter().getDataSet().clear();
+                getAdapter().getDataSet().addAll(items);
+
+                // paging stops here, the server takes over again once it answers
+                size = items.size();
+                loading = false;
+
+                getAdapter().notifyDataSetChanged();
+            });
         });
     }
 

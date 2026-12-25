@@ -11,10 +11,10 @@ import com.dkanada.gramophone.R;
 import com.dkanada.gramophone.adapter.song.ShuffleButtonSongAdapter;
 import com.dkanada.gramophone.adapter.song.SongAdapter;
 import com.dkanada.gramophone.helper.ConnectionState;
+import com.dkanada.gramophone.helper.OfflineLibrary;
 import com.dkanada.gramophone.model.Song;
 import com.dkanada.gramophone.model.SortMethod;
 import com.dkanada.gramophone.model.SortOrder;
-import com.dkanada.gramophone.util.MusicUtil;
 import com.dkanada.gramophone.util.PreferenceUtil;
 import com.dkanada.gramophone.util.QueryUtil;
 
@@ -24,7 +24,6 @@ import org.jellyfin.apiclient.model.querying.ItemFields;
 import org.jellyfin.apiclient.model.querying.ItemQuery;
 import org.jellyfin.apiclient.model.querying.ItemsResult;
 
-import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -144,22 +143,19 @@ public class SongsFragment extends AbsLibraryPagerRecyclerViewCustomGridSizeFrag
      * songs table keeps every field needed to render them.
      */
     private void loadCachedItems() {
+        final int current = getGeneration();
+
         cacheExecutor.execute(() -> {
             List<Song> songs = new ArrayList<>();
-            for (Song song : App.getDatabase().songDao().getCachedSongs()) {
-                // A cache row only says a download once finished, not that the file is still
-                // there. Nothing ever reconciles the two, so rows outlive their files whenever
-                // the download location changes or the app's data is replaced. Listing those
-                // offline would fill the library with songs that cannot play.
-                if (!new File(MusicUtil.getFileUri(song)).exists()) continue;
-
+            for (Song song : OfflineLibrary.songs()) {
                 if (includeCachedSong(song)) songs.add(song);
             }
 
             sortCachedItems(songs);
 
             mainHandler.post(() -> {
-                if (!hasView()) return;
+                // the server may have answered while this read was running
+                if (!hasView() || current != getGeneration()) return;
 
                 getAdapter().getDataSet().clear();
                 getAdapter().getDataSet().addAll(songs);

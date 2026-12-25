@@ -28,10 +28,12 @@ import com.dkanada.gramophone.glide.CustomPaletteTarget;
 import com.dkanada.gramophone.helper.MusicPlayerRemote;
 import com.dkanada.gramophone.interfaces.CabHolder;
 import com.dkanada.gramophone.interfaces.PaletteColorHolder;
+import com.dkanada.gramophone.model.Album;
 import com.dkanada.gramophone.model.Artist;
 import com.dkanada.gramophone.model.Song;
 import com.dkanada.gramophone.util.MusicUtil;
 import com.dkanada.gramophone.util.PreferenceUtil;
+import com.dkanada.gramophone.helper.OfflineLibrary;
 import com.dkanada.gramophone.util.QueryUtil;
 
 import org.jellyfin.apiclient.model.querying.ItemQuery;
@@ -84,6 +86,34 @@ public class ArtistDetailActivity extends AbsMusicContentActivity implements Pal
         QueryUtil.getSongs(songs, media -> {
             artist.songs = media;
             setArtist(artist);
+        });
+    }
+
+    /**
+     * The albums and songs of this artist that are downloaded, which is all this screen can show
+     * while the server is out of reach.
+     */
+    @Override
+    public void onStateOffline() {
+        final int current = getStateGeneration();
+
+        OfflineLibrary.execute(() -> {
+            // one pass over the downloads, the albums are grouped out of the same songs
+            List<Song> songs = OfflineLibrary.songsOfArtist(artist.id);
+            List<Album> albums = OfflineLibrary.albumsOf(songs);
+
+            OfflineLibrary.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+
+                // the connection may have come back while this read was running
+                if (current != getStateGeneration()) return;
+
+                if (songs.isEmpty()) return;
+
+                artist.albums = albums;
+                artist.songs = songs;
+                setArtist(artist);
+            });
         });
     }
 

@@ -46,6 +46,8 @@ public class Album implements Parcelable {
     }
 
     public Album(Song song) {
+        this.songs = new ArrayList<>();
+
         this.id = song.albumId;
         this.title = song.albumName;
         this.year = song.year;

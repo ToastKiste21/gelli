@@ -47,7 +47,9 @@ public class AlbumsFragment extends AbsLibraryPagerRecyclerViewCustomGridSizeFra
         query.setRecursive(true);
         query.setLimit(PreferenceUtil.getInstance(App.getInstance()).getPageSize());
         query.setStartIndex(getAdapter().getItemCount());
-        query.setParentId(QueryUtil.currentLibrary.getId());
+        // null until MainActivity's library query lands; reopening from recents after process
+        // death creates these fragments from restored state before that happens
+        if (QueryUtil.currentLibrary != null) query.setParentId(QueryUtil.currentLibrary.getId());
 
         query.setSortBy(new String[]{PreferenceUtil.getInstance(App.getInstance()).getAlbumSortMethod().getApi()});
         query.setSortOrder(PreferenceUtil.getInstance(App.getInstance()).getAlbumSortOrder().getApi());
@@ -73,9 +75,14 @@ public class AlbumsFragment extends AbsLibraryPagerRecyclerViewCustomGridSizeFra
 
             @Override
             public void onError(Exception exception) {
-                exception.printStackTrace();
+                onLoadFailed(exception);
             }
         });
+    }
+
+    @Override
+    protected int getLoadedCount() {
+        return getAdapter().getDataSet().size();
     }
 
     @Override

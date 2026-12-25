@@ -183,7 +183,13 @@ public class QueryUtil {
     public static void applyProperties(ItemQuery query) {
         query.setUserId(App.getApiClient().getCurrentUserId());
         query.setRecursive(true);
-        if (query.getParentId() == null && query.getArtistIds().length == 0) {
+
+        // nothing pages a query scoped to a single artist or genre, so a limit would
+        // silently drop every item past the first page
+        String[] genreIds = query.getGenreIds();
+        boolean scoped = query.getArtistIds().length != 0 || (genreIds != null && genreIds.length != 0);
+
+        if (query.getParentId() == null && !scoped) {
             query.setLimit(PreferenceUtil.getInstance(App.getInstance()).getPageSize());
         }
 

@@ -60,7 +60,7 @@ public final class PreferenceUtil {
     public static final String ALBUM_ARTIST_COLORED_FOOTERS = "album_artist_colored_footers";
 
     public static final String CATEGORIES = "categories";
-    public static final String PAGE_SIZE = "page_size";
+    public static final String PAGE_SIZE = "maximum_list_size";
     public static final String REMEMBER_LAST_TAB = "remember_last_tab";
 
     public static final String GENERAL_THEME = "general_theme";
@@ -99,8 +99,8 @@ public final class PreferenceUtil {
             String mediaSize = preferences.getString(MEDIA_CACHE_SIZE, "400000000");
 
             preferences.edit().putString(GENERAL_THEME, Theme.valueOf(theme.toUpperCase()).toString()).commit();
-            preferences.edit().putString(IMAGE_CACHE_SIZE, imageSize.substring(0, imageSize.length() - 6)).commit();
-            preferences.edit().putString(MEDIA_CACHE_SIZE, mediaSize.substring(0, imageSize.length() - 6)).commit();
+            preferences.edit().putString(IMAGE_CACHE_SIZE, scaleCacheSize(imageSize)).commit();
+            preferences.edit().putString(MEDIA_CACHE_SIZE, scaleCacheSize(mediaSize)).commit();
         }
     };
 
@@ -119,6 +119,15 @@ public final class PreferenceUtil {
         Migration1,
         Migration2
     );
+
+    // the legacy preference stored a byte count while the current one stores megabytes
+    private static String scaleCacheSize(String bytes) {
+        // every legacy value had at least nine digits, anything shorter cannot be a
+        // byte count and falls back to the default
+        if (bytes.length() <= 6) return "400";
+
+        return bytes.substring(0, bytes.length() - 6);
+    }
 
     // Migrate download location from cacheDir to filesDir (run after constructor)
     private void migrateDownloadLocation() {
@@ -455,11 +464,11 @@ public final class PreferenceUtil {
     }
 
     public final long getImageCacheSize() {
-        return Long.parseLong(mPreferences.getString(IMAGE_CACHE_SIZE, "400")) * 100000;
+        return Long.parseLong(mPreferences.getString(IMAGE_CACHE_SIZE, "400")) * 1000000;
     }
 
     public final long getMediaCacheSize() {
-        return Long.parseLong(mPreferences.getString(MEDIA_CACHE_SIZE, "400")) * 100000;
+        return Long.parseLong(mPreferences.getString(MEDIA_CACHE_SIZE, "400")) * 1000000;
     }
 
     public List<Category> getCategories() {

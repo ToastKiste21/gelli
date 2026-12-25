@@ -86,6 +86,11 @@ public abstract class AbsLibraryPagerRecyclerViewFragment<A extends RecyclerView
         initAdapter();
         initQuery();
 
+        // the reload replaces the data set, so pagination has to be blocked until it
+        // lands or a scroll callback would request a page against the stale size
+        loading = true;
+        requestedIndex = -1;
+
         binding.recyclerView.setAdapter(adapter);
         loadItems(0);
     }
@@ -127,12 +132,28 @@ public abstract class AbsLibraryPagerRecyclerViewFragment<A extends RecyclerView
 
     protected abstract void loadItems(int index);
 
+    // the adapter item count can include extra views like the shuffle button, so the
+    // number of loaded items has to be taken from the data set instead
+    protected abstract int getLoadedCount();
+
+    /** offset of the page already requested, so an empty response is not asked for forever */
+    private int requestedIndex = -1;
+
+    protected void onLoadFailed(Exception exception) {
+        exception.printStackTrace();
+
+        // a single failed page must not stop the fragment from requesting more
+        loading = false;
+    }
+
     @Override
     public void onOffsetChanged(AppBarLayout appBarLayout, int i) {
-        if (i == lastOffset) return;
-        lastOffset = i;
-
-        binding.container.setPadding(binding.container.getPaddingLeft(), binding.container.getPaddingTop(), binding.container.getPaddingRight(), getLibraryFragment().getTotalAppBarScrollingRange() + i);
+        // only the padding depends on the offset, the pagination check below has to run
+        // on every callback because it is the only place that requests another page
+        if (i != lastOffset) {
+            lastOffset = i;
+            binding.container.setPadding(binding.container.getPaddingLeft(), binding.container.getPaddingTop(), binding.container.getPaddingRight(), getLibraryFragment().getTotalAppBarScrollingRange() + i);
+        }
 
         if (loading) return;
 
@@ -147,12 +168,17 @@ public abstract class AbsLibraryPagerRecyclerViewFragment<A extends RecyclerView
             cachedPageSize = PreferenceUtil.getInstance(App.getInstance()).getPageSize();
         }
 
-        int total = getAdapter().getItemCount();
+        int total = getLoadedCount();
         if (last > total - cachedPageSize / 2 && total < size) {
+            // the server can report a total it then does not deliver; without this the same
+            // offset would be requested again on every layout pass, forever
+            if (total == requestedIndex) return;
+            requestedIndex = total;
+
             query = createQuery();
             loading = true;
 
-            loadItems(getAdapter().getItemCount());
+            loadItems(total);
         }
     }
 
@@ -160,6 +186,10 @@ public abstract class AbsLibraryPagerRecyclerViewFragment<A extends RecyclerView
     public void onDestroyView() {
         super.onDestroyView();
         getLibraryFragment().removeOnAppBarOffsetChangedListener(this);
+
+        // the fragment outlives its view inside the view pager
+        lastOffset = Integer.MIN_VALUE;
+        cachedPageSize = -1;
         binding = null;
     }
 

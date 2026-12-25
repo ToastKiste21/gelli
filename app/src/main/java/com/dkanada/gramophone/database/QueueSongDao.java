@@ -10,7 +10,9 @@ import com.dkanada.gramophone.App;
 import com.dkanada.gramophone.model.Song;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 @Dao
 public abstract class QueueSongDao {
@@ -48,12 +50,17 @@ public abstract class QueueSongDao {
 
     @Transaction
     public void updateQueues(List<Song> playingQueue, List<Song> shuffledQueue) {
-        // copy queues by value to avoid concurrent modification exceptions from database
+        // queueSongs rows of both queues reference songs, so insert the union of the two queues
+        // before any child row is written or the foreign key of a song that is only in the other
+        // queue fails the whole transaction
+        Set<Song> songs = new LinkedHashSet<>(playingQueue);
+        songs.addAll(shuffledQueue);
+
         App.getDatabase().songDao().deleteSongs();
-        App.getDatabase().songDao().insertSongs(new ArrayList<>(playingQueue));
+        App.getDatabase().songDao().insertSongs(new ArrayList<>(songs));
 
         deleteQueueSongs();
-        setQueue(new ArrayList<>(playingQueue), 0);
-        setQueue(new ArrayList<>(shuffledQueue), 1);
+        setQueue(playingQueue, 0);
+        setQueue(shuffledQueue, 1);
     }
 }

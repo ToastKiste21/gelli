@@ -58,6 +58,9 @@ class ReplayGainAudioRenderer extends MediaCodecAudioRenderer {
 
     private volatile String currentId;
 
+    /** whether to prefer the figure measured across the whole album over the track's own */
+    private volatile boolean albumMode;
+
     ReplayGainAudioRenderer(Context context, MediaCodecSelector mediaCodecSelector,
             boolean enableDecoderFallback, Handler eventHandler,
             AudioRendererEventListener eventListener, AudioSink audioSink,
@@ -91,7 +94,7 @@ class ReplayGainAudioRenderer extends MediaCodecAudioRenderer {
         String id = upcoming.remove(outputStreamOffsetUs);
 
         currentId = id;
-        processor.setGainDb(ReplayGainStore.gainOf(id));
+        processor.setGainDb(gainFor(id));
     }
 
     @Override
@@ -110,7 +113,35 @@ class ReplayGainAudioRenderer extends MediaCodecAudioRenderer {
     void onGainResolved(String id) {
         if (id == null || !id.equals(currentId)) return;
 
-        processor.setGainDb(ReplayGainStore.gainOf(id));
+        processor.setGainDb(gainFor(id));
+    }
+
+    /** the setting can move mid-track, and the track playing should follow it */
+    void setAlbumMode(boolean value) {
+        if (albumMode == value) return;
+
+        albumMode = value;
+
+        // this arrives on the main thread and a track change may overtake it; the new track
+        // has already set its own figure, and overwriting it would hold the old one
+        String id = currentId;
+        Float gain = gainFor(id);
+
+        if (id == null ? currentId == null : id.equals(currentId)) processor.setGainDb(gain);
+    }
+
+    /**
+     * Album mode keeps the level relationships the album was mastered with, so a hushed
+     * interlude stays hushed next to the single. Far fewer tracks have an album figure than
+     * have one of their own, so it falls back rather than leaving those unnormalized.
+     */
+    private Float gainFor(String id) {
+        if (albumMode) {
+            Float album = ReplayGainStore.albumGainOf(id);
+            if (album != null) return album;
+        }
+
+        return ReplayGainStore.gainOf(id);
     }
 
     private String resolve(MediaSource.MediaPeriodId mediaPeriodId) {

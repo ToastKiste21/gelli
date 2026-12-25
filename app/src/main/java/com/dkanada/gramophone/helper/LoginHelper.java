@@ -78,7 +78,7 @@ public final class LoginHelper {
                 // downloads made before this version have no metadata row yet
                 QueryUtil.backfillCachedSongs();
                 QueryUtil.fillAlbumArtists();
-                ReplayGainStore.sweepDownloads();
+                ReplayGainStore.sweep();
             }
 
             @Override

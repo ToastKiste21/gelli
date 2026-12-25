@@ -220,6 +220,8 @@ public class LocalPlayer implements Playback {
             if (renderer != null) renderer.onGainResolved(id);
         });
 
+        setReplayGainAlbumMode(preferences.getReplayGainAlbumMode());
+
         exoPlayer.addListener(eventListener);
         exoPlayer.prepare();
 
@@ -235,10 +237,17 @@ public class LocalPlayer implements Playback {
         return replayGainProcessor;
     }
 
+    /** which of the two figures the server gives is the one to apply */
+    public void setReplayGainAlbumMode(boolean albumMode) {
+        ReplayGainAudioRenderer renderer = replayGainRenderer;
+        if (renderer != null) renderer.setAlbumMode(albumMode);
+    }
+
     @Override
     public void setQueue(List<Song> queue, int position, int progress, boolean resetCurrentSong) {
-        // learn how loud these are now, so the gain is in hand before a track reaches the sink
-        ReplayGainStore.ensure(queue);
+        // learn how loud these are now, so the gain is in hand before a track reaches the sink,
+        // starting with the track being played rather than whatever happens to be first
+        ReplayGainStore.ensure(queue, position);
 
         executorService.submit(() -> {
             List<MediaItem> mediaItems = createMediaItems(queue);

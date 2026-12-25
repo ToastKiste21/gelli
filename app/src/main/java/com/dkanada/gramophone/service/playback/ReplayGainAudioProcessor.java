@@ -34,6 +34,14 @@ public class ReplayGainAudioProcessor extends BaseAudioProcessor {
     /** long enough that a slider cannot click, short enough that it still feels immediate */
     private static final int RAMP_MILLIS = 20;
 
+    /**
+     * The most this will ever amplify by. Very quiet material - ambient, field recordings, the
+     * quietest classical - comes back from the server at +20 dB and more, and the pre-amp can
+     * add another ten on top. Past about this much the knee stops being headroom and becomes
+     * saturation, so the gain is capped instead and the track simply stays a little quiet.
+     */
+    private static final float MAX_GAIN_DB = 15f;
+
     /** what the server measured for the track being played, null when nobody measured it */
     private volatile Float gainDb;
 
@@ -81,7 +89,7 @@ public class ReplayGainAudioProcessor extends BaseAudioProcessor {
         Float gain = gainDb;
         float total = gain != null ? gain + preAmpDb : preAmpNoTagDb;
 
-        targetGain = (float) Math.pow(10, total / 20.0);
+        targetGain = (float) Math.pow(10, Math.min(total, MAX_GAIN_DB) / 20.0);
     }
 
     @Override

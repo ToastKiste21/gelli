@@ -59,10 +59,20 @@
             android:summary="@string/pref_summary_replay_gain"
             android:title="@string/pref_title_replay_gain" />
 
+        <SwitchPreference
+            app:iconSpaceReserved="false"
+            android:defaultValue="false"
+            android:dependency="replay_gain_enabled"
+            android:key="replay_gain_album_mode"
+            android:summary="@string/pref_summary_replay_gain_album_mode"
+            android:title="@string/pref_title_replay_gain_album_mode" />
+
         <SeekBarPreference
             app:iconSpaceReserved="false"
-            android:defaultValue="10"
-            android:max="20"
+            app:min="-10"
+            app:showSeekBarValue="true"
+            android:defaultValue="0"
+            android:max="10"
             android:dependency="replay_gain_enabled"
             android:key="replay_gain_preamp"
             android:summary="@string/pref_summary_replay_gain_preamp"
@@ -70,12 +80,21 @@
 
         <SeekBarPreference
             app:iconSpaceReserved="false"
-            android:defaultValue="10"
-            android:max="20"
+            app:min="-10"
+            app:showSeekBarValue="true"
+            android:defaultValue="0"
+            android:max="10"
             android:dependency="replay_gain_enabled"
             android:key="replay_gain_preamp_no_tag"
             android:summary="@string/pref_summary_replay_gain_preamp_no_tag"
             android:title="@string/pref_title_replay_gain_preamp_no_tag" />
+
+        <Preference
+            app:iconSpaceReserved="false"
+            android:dependency="replay_gain_enabled"
+            android:key="replay_gain_refresh"
+            android:summary="@string/pref_summary_replay_gain_refresh"
+            android:title="@string/pref_title_replay_gain_refresh" />
 
     </com.dkanada.gramophone.views.settings.JellyPreferenceCategory>
 

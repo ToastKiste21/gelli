@@ -17,6 +17,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -40,6 +41,13 @@ public final class ReplayGainStore {
     /** the server takes a long id list, but one failed request should not cost the whole queue */
     private static final int BATCH_SIZE = 100;
 
+    /**
+     * How long an answer of "no figure for this track" is believed. A server whose loudness
+     * scan has not been run gives that answer for the whole library, and if it were believed
+     * for ever the feature would stay dead there even after the admin runs the scan.
+     */
+    private static final long EMPTY_ANSWER_MILLIS = 7L * 24 * 60 * 60 * 1000;
+
     /** told when a figure arrives late, so a track already playing can still be corrected */
     public interface Listener {
         void onGainResolved(String id);
@@ -50,9 +58,9 @@ public final class ReplayGainStore {
     private static final Map<String, Float> albumGains = new ConcurrentHashMap<>();
 
     /**
-     * Everything the server has already answered for, including tracks it had no figure for.
-     * Without that second kind, an unmeasured library would be asked about again on every
-     * queue for ever.
+     * Everything there is a usable answer for, including tracks the server recently had no
+     * figure for. Without that second kind, an unmeasured library would be asked about again
+     * on every queue.
      */
     private static final Set<String> answered = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
@@ -62,6 +70,9 @@ public final class ReplayGainStore {
 
     private static volatile Listener listener;
     private static volatile boolean loaded;
+
+    /** bumped by forget, so a reply that was already in flight is not written back in */
+    private static volatile int generation;
 
     private ReplayGainStore() {
     }
@@ -79,21 +90,29 @@ public final class ReplayGainStore {
     }
 
     /**
-     * @return the gain measured across the track's album, or null when there is none
+     * @return the gain measured across the whole album this track belongs to, or null when the
+     *         server has none. Most libraries have far fewer of these than track figures.
      */
     public static Float albumGainOf(String id) {
         return id == null ? null : albumGains.get(id);
     }
 
     /**
-     * Learns the loudness of everything in the list. Returns at once: only the first time a
-     * track is seen is there anything to wait for, and the listener covers that case.
+     * Learns the loudness of everything in the list, starting at the track about to play.
+     * Returns at once: only the first time a track is seen is there anything to wait for, and
+     * the listener covers that case.
+     *
+     * @param position index of the track that is starting, so that it lands in the first
+     *                 request rather than the twenty-fifth
      */
-    public static void ensure(List<Song> songs) {
+    public static void ensure(List<Song> songs, int position) {
         if (songs == null || songs.isEmpty()) return;
 
+        int start = position > 0 && position < songs.size() ? position : 0;
+
         List<String> ids = new ArrayList<>(songs.size());
-        for (Song song : songs) {
+        for (int i = 0; i < songs.size(); i++) {
+            Song song = songs.get((start + i) % songs.size());
             if (song != null && song.id != null) ids.add(song.id);
         }
 
@@ -105,20 +124,62 @@ public final class ReplayGainStore {
         });
     }
 
+    /** for callers with no notion of a current track, such as a download batch */
+    public static void ensure(List<Song> songs) {
+        ensure(songs, 0);
+    }
+
     /**
-     * Asks about the downloads, which were fetched before any of this existed. Without it a
-     * library already on the phone stays unnormalized offline until every one of its tracks has
-     * been played once with a connection.
+     * Asks about everything the app already holds a row for: the saved queue, the library it
+     * has browsed, and above all the downloads, which were fetched before any of this existed.
+     * Without it a library already on the phone stays unnormalized offline until every one of
+     * its tracks has been played once with a connection. Tracks the server had nothing for a
+     * week ago come round again, in case its loudness scan has run since.
      */
-    public static void sweepDownloads() {
+    public static void sweep() {
         sweepExecutor.execute(() -> {
             load();
 
-            List<String> missing = missing(App.getDatabase().gainDao().getCachedIdsWithoutGain());
+            long since = System.currentTimeMillis() - EMPTY_ANSWER_MILLIS;
+            List<String> candidates = App.getDatabase().gainDao().getIdsNeedingGain(since);
+
+            // the query has already applied the freshness rule, so its answer outranks whatever
+            // was decided when the table was read at startup
+            answered.removeAll(candidates);
+
+            List<String> missing = missing(candidates);
             if (missing.isEmpty()) return;
 
-            Log.i(TAG, String.format("asking the server how loud %d downloaded songs are", missing.size()));
+            Log.i(TAG, String.format("asking the server how loud %d songs are", missing.size()));
             request(missing);
+        });
+    }
+
+    /**
+     * Throws away everything learned and starts over. The one way out of a library that was
+     * swept before the server had measured anything, since those tracks are otherwise answered
+     * for and never asked about again.
+     */
+    public static void forget() {
+        sweepExecutor.execute(() -> {
+            synchronized (ReplayGainStore.class) {
+                generation++;
+
+                App.getDatabase().gainDao().deleteGains();
+
+                trackGains.clear();
+                albumGains.clear();
+                answered.clear();
+
+                // the table is empty now, so there is nothing left to read back
+                loaded = true;
+            }
+
+            Log.i(TAG, "forgot every stored loudness figure");
+
+            // the sweep covers the queue being played as well, which is the whole point: a
+            // refresh that only restored the downloads would silently un-normalize the rest
+            sweep();
         });
     }
 
@@ -126,11 +187,14 @@ public final class ReplayGainStore {
     private static synchronized void load() {
         if (loaded) return;
 
-        for (SongGain row : App.getDatabase().gainDao().getGains()) {
-            answered.add(row.id);
+        long stale = System.currentTimeMillis() - EMPTY_ANSWER_MILLIS;
 
+        for (SongGain row : App.getDatabase().gainDao().getGains()) {
             if (row.track != null) trackGains.put(row.id, row.track);
             if (row.album != null) albumGains.put(row.id, row.album);
+
+            // an empty answer only counts as an answer while it is still fresh
+            if (row.track != null || row.album != null || row.asked > stale) answered.add(row.id);
         }
 
         loaded = true;
@@ -138,7 +202,7 @@ public final class ReplayGainStore {
 
     private static List<String> missing(List<String> ids) {
         List<String> out = new ArrayList<>();
-        Set<String> seen = new java.util.HashSet<>();
+        Set<String> seen = new HashSet<>();
 
         for (String id : ids) {
             if (id == null || answered.contains(id) || !seen.add(id)) continue;
@@ -156,6 +220,8 @@ public final class ReplayGainStore {
     }
 
     private static void requestChunk(List<String> ids) {
+        int asOf = generation;
+
         String userId = App.getApiClient() != null ? App.getApiClient().getCurrentUserId() : null;
         String authorization = JellyfinAuth.header();
 
@@ -192,8 +258,11 @@ public final class ReplayGainStore {
             JSONArray items = new JSONObject(body.toString()).optJSONArray("Items");
             if (items == null) return;
 
+            long now = System.currentTimeMillis();
+
             List<SongGain> rows = new ArrayList<>();
             int measured = 0;
+            int albums = 0;
 
             for (int i = 0; i < items.length(); i++) {
                 JSONObject item = items.optJSONObject(i);
@@ -202,33 +271,45 @@ public final class ReplayGainStore {
                 String id = item.optString("Id", null);
                 if (id == null || id.isEmpty()) continue;
 
+                // an album the server never measured whole has the field left out entirely,
+                // so a flat zero that does arrive is a real measurement and is kept
                 Float track = number(item, "NormalizationGain");
                 Float album = number(item, "AlbumNormalizationGain");
 
-                // a flat zero is what the server sends for an album it never measured whole
-                if (album != null && album == 0f) album = null;
+                rows.add(new SongGain(id, track, album, now));
 
-                rows.add(new SongGain(id, track, album));
                 if (track != null) measured++;
+                if (album != null) albums++;
             }
 
             if (rows.isEmpty()) return;
 
-            // the table first, so nothing is reported as known before it would survive a restart
-            App.getDatabase().gainDao().insertGains(rows);
-
             Listener current = listener;
 
-            for (SongGain row : rows) {
-                if (row.track != null) trackGains.put(row.id, row.track);
-                if (row.album != null) albumGains.put(row.id, row.album);
+            synchronized (ReplayGainStore.class) {
+                // everything was thrown away while this was in flight, so it is answering a
+                // question nobody is asking any more
+                if (asOf != generation) return;
 
-                answered.add(row.id);
+                // the table first, so nothing is reported as known before it would survive a restart
+                App.getDatabase().gainDao().insertGains(rows);
 
-                if (current != null && row.track != null) current.onGainResolved(row.id);
+                for (SongGain row : rows) {
+                    if (row.track != null) trackGains.put(row.id, row.track);
+                    if (row.album != null) albumGains.put(row.id, row.album);
+
+                    answered.add(row.id);
+                }
             }
 
-            Log.i(TAG, String.format("learned the loudness of %d of %d songs", measured, ids.size()));
+            for (SongGain row : rows) {
+                if (current != null && (row.track != null || row.album != null)) {
+                    current.onGainResolved(row.id);
+                }
+            }
+
+            Log.i(TAG, String.format("learned the loudness of %d of %d songs, %d with an album figure",
+                    measured, ids.size(), albums));
         } catch (Exception exception) {
             // nothing is recorded, so the next queue holding these asks again
             Log.w(TAG, "could not ask the server how loud these songs are", exception);

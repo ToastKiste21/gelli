@@ -181,8 +181,13 @@
     <string name="pref_summary_gain_adjustment">Verstärkung der Musikplayer-Ausgabe anpassen</string>
     <string name="pref_title_replay_gain">ReplayGain</string>
     <string name="pref_summary_replay_gain">Lautstärke mithilfe serverberechneter Gain-Daten normalisieren</string>
-    <string name="pref_title_replay_gain_preamp">Vorverstärker (mit Tags)</string>
-    <string name="pref_summary_replay_gain_preamp">Lautstärke anpassen, wenn Gain-Tags vorhanden sind (-10 bis +10 dB)</string>
-    <string name="pref_title_replay_gain_preamp_no_tag">Vorverstärker (ohne Tags)</string>
-    <string name="pref_summary_replay_gain_preamp_no_tag">Lautstärke anpassen, wenn keine Gain-Tags vorhanden sind (-10 bis +10 dB)</string>
+    <string name="pref_title_replay_gain_preamp">Vorverstärker für gemessene Titel</string>
+    <string name="pref_summary_replay_gain_preamp">Gilt für Titel, die der Server gemessen hat, in dB</string>
+    <string name="pref_title_replay_gain_preamp_no_tag">Vorverstärker für ungemessene Titel</string>
+    <string name="pref_summary_replay_gain_preamp_no_tag">Gilt für Titel, die der Server nicht gemessen hat, in dB</string>
+    <string name="pref_title_replay_gain_album_mode">Album-Modus</string>
+    <string name="pref_summary_replay_gain_album_mode">Ganze Alben statt einzelner Titel angleichen, damit die leisen und lauten Stellen eines Albums auseinander bleiben</string>
+    <string name="pref_title_replay_gain_refresh">Lautstärkedaten neu einlesen</string>
+    <string name="pref_summary_replay_gain_refresh">Den Server erneut zu jedem Titel befragen, nachdem er die Bibliothek ausgewertet hat</string>
+    <string name="toast_replay_gain_refresh">Lautstärkedaten werden neu eingelesen</string>
 </resources>

@@ -153,8 +153,10 @@
     <string name="pref_title_media_cache_size">Media</string>
     <string name="pref_title_gain_adjustment">Gain Adjustment</string>
     <string name="pref_title_replay_gain">ReplayGain</string>
-    <string name="pref_title_replay_gain_preamp">Pre-amp (with tags)</string>
-    <string name="pref_title_replay_gain_preamp_no_tag">Pre-amp (without tags)</string>
+    <string name="pref_title_replay_gain_preamp">Pre-amp for measured tracks</string>
+    <string name="pref_title_replay_gain_preamp_no_tag">Pre-amp for unmeasured tracks</string>
+    <string name="pref_title_replay_gain_album_mode">Album mode</string>
+    <string name="pref_title_replay_gain_refresh">Re-read loudness data</string>
 
     <string name="pref_summary_primary_color">The primary theme color for control elements.</string>
     <string name="pref_summary_accent_color">An alternate color used to accent elements.</string>
@@ -170,8 +172,11 @@
     <string name="pref_summary_direct_play_codecs">Disable direct play codecs to force transcoding.</string>
     <string name="pref_summary_gain_adjustment">Adjust the gain of the music player\'s output</string>
     <string name="pref_summary_replay_gain">Normalize volume using server-analyzed gain data</string>
-    <string name="pref_summary_replay_gain_preamp">Adjust volume when gain tags are present (-10 to +10 dB)</string>
-    <string name="pref_summary_replay_gain_preamp_no_tag">Adjust volume when gain tags are absent (-10 to +10 dB)</string>
+    <string name="pref_summary_replay_gain_preamp">Applies to tracks the server has a loudness figure for, in dB</string>
+    <string name="pref_summary_replay_gain_preamp_no_tag">Applies to tracks the server has no figure for, in dB</string>
+    <string name="pref_summary_replay_gain_album_mode">Level whole albums rather than single tracks, so the quiet and loud parts of an album stay apart</string>
+    <string name="pref_summary_replay_gain_refresh">Ask the server again about every track, after it has analysed the library</string>
+    <string name="toast_replay_gain_refresh">Reading the loudness data again</string>
 
     <string name="delete_action">Delete</string>
     <string name="remove_action">Remove</string>

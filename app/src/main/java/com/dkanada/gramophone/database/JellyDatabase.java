@@ -16,7 +16,7 @@ import com.dkanada.gramophone.model.User;
                 User.class,
                 SongGain.class
         },
-        version = 10,
+        version = 11,
         exportSchema = false
 )
 public abstract class JellyDatabase extends RoomDatabase {
@@ -25,6 +25,18 @@ public abstract class JellyDatabase extends RoomDatabase {
     public abstract QueueSongDao queueSongDao();
     public abstract UserDao userDao();
     public abstract GainDao gainDao();
+
+    /**
+     * When the server was last asked about a track. An answer of "no figure" is the normal
+     * reply from a server whose loudness scan has not run yet, and without a time on it that
+     * answer would stand for ever and the feature would be permanently dead for that library.
+     */
+    public static final Migration Migration11 = new Migration(10, 11) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE gains ADD COLUMN asked INTEGER NOT NULL DEFAULT 0");
+        }
+    };
 
     /**
      * A table of its own for the loudness the server measured, rather than columns on the song.

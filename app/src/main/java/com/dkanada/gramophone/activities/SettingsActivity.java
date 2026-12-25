@@ -9,6 +9,8 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceFragmentCompat;
+import android.widget.Toast;
+
 import androidx.preference.PreferenceManager;
 import androidx.preference.TwoStatePreference;
 
@@ -19,6 +21,7 @@ import com.dkanada.gramophone.dialogs.preferences.CategoryPreferenceDialog;
 import com.dkanada.gramophone.dialogs.preferences.NowPlayingPreferenceDialog;
 import com.dkanada.gramophone.activities.base.AbsBaseActivity;
 import com.dkanada.gramophone.util.PreferenceUtil;
+import com.dkanada.gramophone.util.ReplayGainStore;
 
 public class SettingsActivity extends AbsBaseActivity {
     private ActivitySettingsBinding binding;
@@ -79,6 +82,7 @@ public class SettingsActivity extends AbsBaseActivity {
             final Preference downloadLocationPreference = findPreference(PreferenceUtil.LOCATION_DOWNLOAD);
             final Preference showAlbumCoverPreference = findPreference(PreferenceUtil.SHOW_ALBUM_COVER);
             final Preference blurAlbumCoverPreference = findPreference(PreferenceUtil.BLUR_ALBUM_COVER);
+            final Preference replayGainRefresh = findPreference(PreferenceUtil.REPLAY_GAIN_REFRESH);
 
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
                 classicNotification.setEnabled(false);
@@ -108,6 +112,15 @@ public class SettingsActivity extends AbsBaseActivity {
             categoryPreference.setOnPreferenceClickListener(preference -> {
                 CategoryPreferenceDialog.create().show(getParentFragmentManager(), CategoryPreferenceDialog.TAG);
                 return false;
+            });
+
+            // the one way out of a library that was read before the server had measured it:
+            // those tracks count as answered for and are never asked about again on their own
+            replayGainRefresh.setOnPreferenceClickListener(preference -> {
+                ReplayGainStore.forget();
+                Toast.makeText(requireContext(), R.string.toast_replay_gain_refresh, Toast.LENGTH_SHORT).show();
+
+                return true;
             });
 
             nowPlayingPreference.setOnPreferenceClickListener(preference -> {

@@ -123,6 +123,7 @@ public class App extends Application {
                 .addMigrations(JellyDatabase.Migration8)
                 .addMigrations(JellyDatabase.Migration10)
                 .addMigrations(JellyDatabase.Migration10FromDraft)
+                .addMigrations(JellyDatabase.Migration11)
                 .build();
     }
 

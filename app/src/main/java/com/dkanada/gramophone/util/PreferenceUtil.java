@@ -86,6 +86,8 @@ public final class PreferenceUtil {
     public static final String ALBUM_ARTIST_FILLED = "album_artist_filled";
     public static final String REPLAY_GAIN_PREAMP = "replay_gain_preamp";
     public static final String REPLAY_GAIN_PREAMP_NO_TAG = "replay_gain_preamp_no_tag";
+    public static final String REPLAY_GAIN_ALBUM_MODE = "replay_gain_album_mode";
+    public static final String REPLAY_GAIN_REFRESH = "replay_gain_refresh";
 
     public static final String LOCATION_DOWNLOAD = "location_download";
     public static final String LOCATION_CACHE = "location_cache";
@@ -116,9 +118,26 @@ public final class PreferenceUtil {
         }
     };
 
+    /**
+     * The two pre-amps used to be stored as 0 to 20 with ten subtracted on reading, which meant
+     * the slider could not show the figure it was setting. They now hold the dB value itself.
+     */
+    private static final PreferenceMigration Migration3 = new PreferenceMigration(2, 3) {
+        @Override
+        public void migrate(SharedPreferences preferences) {
+            for (String key : new String[]{REPLAY_GAIN_PREAMP, REPLAY_GAIN_PREAMP_NO_TAG}) {
+                if (!preferences.contains(key)) continue;
+
+                int decibels = Math.max(-10, Math.min(10, preferences.getInt(key, 10) - 10));
+                preferences.edit().putInt(key, decibels).commit();
+            }
+        }
+    };
+
     private static final List<PreferenceMigration> migrations = Arrays.asList(
         Migration1,
-        Migration2
+        Migration2,
+        Migration3
     );
 
     // the legacy preference stored a byte count while the current one stores megabytes
@@ -302,11 +321,15 @@ public final class PreferenceUtil {
     }
 
     public float getReplayGainPreAmp() {
-        return mPreferences.getInt(REPLAY_GAIN_PREAMP, 10) - 10f;
+        return mPreferences.getInt(REPLAY_GAIN_PREAMP, 0);
     }
 
     public float getReplayGainPreAmpNoTag() {
-        return mPreferences.getInt(REPLAY_GAIN_PREAMP_NO_TAG, 10) - 10f;
+        return mPreferences.getInt(REPLAY_GAIN_PREAMP_NO_TAG, 0);
+    }
+
+    public boolean getReplayGainAlbumMode() {
+        return mPreferences.getBoolean(REPLAY_GAIN_ALBUM_MODE, false);
     }
 
     public final boolean getShowAlbumCover() {

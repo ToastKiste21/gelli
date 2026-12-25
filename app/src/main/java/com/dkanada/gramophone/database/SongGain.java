@@ -14,6 +14,9 @@ import androidx.room.PrimaryKey;
  *
  * <p>A row whose values are both null means the server was asked and had nothing, which is a
  * different thing from no row at all, and stops the question being asked again on every launch.
+ * That answer is not final, though: a server whose loudness scan has not run yet answers that
+ * way for the whole library, so the time of asking is kept and an empty answer is allowed to
+ * go stale.
  */
 @Entity(tableName = "gains")
 public class SongGain {
@@ -24,13 +27,17 @@ public class SongGain {
     public Float track;
     public Float album;
 
+    /** when the server last answered about this track, in epoch millis */
+    public long asked;
+
     public SongGain() {
         this.id = "";
     }
 
-    public SongGain(@NonNull String id, Float track, Float album) {
+    public SongGain(@NonNull String id, Float track, Float album, long asked) {
         this.id = id;
         this.track = track;
         this.album = album;
+        this.asked = asked;
     }
 }

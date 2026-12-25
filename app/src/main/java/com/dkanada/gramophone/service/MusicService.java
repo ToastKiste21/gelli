@@ -740,14 +740,18 @@ public class MusicService extends Service implements SharedPreferences.OnSharedP
             case PreferenceUtil.REPLAY_GAIN_ENABLED:
             case PreferenceUtil.REPLAY_GAIN_PREAMP:
             case PreferenceUtil.REPLAY_GAIN_PREAMP_NO_TAG:
+            case PreferenceUtil.REPLAY_GAIN_ALBUM_MODE:
                 if (playback instanceof LocalPlayer) {
-                    ReplayGainAudioProcessor p = ((LocalPlayer) playback).getReplayGainProcessor();
+                    LocalPlayer local = (LocalPlayer) playback;
+                    ReplayGainAudioProcessor p = local.getReplayGainProcessor();
                     PreferenceUtil prefs = PreferenceUtil.getInstance(this);
 
                     // both pre-amps go over together: which of them applies depends on whether
                     // the track being played has a measurement, which only the processor knows
                     p.setEnabled(prefs.getReplayGainEnabled());
                     p.setPreAmpDb(prefs.getReplayGainPreAmp(), prefs.getReplayGainPreAmpNoTag());
+
+                    local.setReplayGainAlbumMode(prefs.getReplayGainAlbumMode());
                 }
                 break;
         }

@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import android.util.Log;
 import android.widget.Toast;
 
 import androidx.core.app.ActivityOptionsCompat;
@@ -31,6 +32,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class NavigationUtil {
+    private static final String TAG = NavigationUtil.class.getSimpleName();
+
     public static void openUrl(Context context, String url) {
         final Intent intent = new Intent(Intent.ACTION_VIEW);
 
@@ -115,13 +118,32 @@ public class NavigationUtil {
         }
     }
 
+    /**
+     * A whole album or every favorite can be more songs than one intent is allowed to carry: the
+     * binder transaction has a hard limit of about a megabyte for the process, and crossing it
+     * takes down the caller rather than the download. The service counts its work as it arrives,
+     * so handing it several batches is the same to it as handing it one.
+     */
+    private static final int BATCH_SIZE = 100;
+
     public static void startDownload(Activity activity, List<Song> songs) {
-        Intent intent = new Intent(activity, DownloadService.class);
+        for (int i = 0; i < songs.size(); i += BATCH_SIZE) {
+            List<Song> batch = songs.subList(i, Math.min(i + BATCH_SIZE, songs.size()));
 
-        intent.putExtra(DownloadService.EXTRA_SONGS, new ArrayList<>(songs));
-        intent.setAction(DownloadService.ACTION_START);
+            Intent intent = new Intent(activity, DownloadService.class);
 
-        ContextCompat.startForegroundService(activity, intent);
+            intent.putExtra(DownloadService.EXTRA_SONGS, new ArrayList<>(batch));
+            intent.setAction(DownloadService.ACTION_START);
+
+            try {
+                ContextCompat.startForegroundService(activity, intent);
+            } catch (Exception exception) {
+                // the platform refuses a foreground service once the app is no longer visible,
+                // and callers reach this from a callback that can land after the user has left
+                Log.e(TAG, "could not start the download service", exception);
+                return;
+            }
+        }
     }
 
     public static void removeDownload(Activity activity, Song song) {

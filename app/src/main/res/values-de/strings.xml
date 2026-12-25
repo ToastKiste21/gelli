@@ -4,6 +4,18 @@
     <string name="currently_listening_to_x_by_x">Ich höre gerade %1$s von %2$s.</string>
     <string name="the_audio_file">Die Audiodatei</string>
     <string name="action_share">Teilen</string>
+    <string name="action_download_all">Alle herunterladen</string>
+    <string name="download_all_running">Wird bereits heruntergeladen.</string>
+    <plurals name="downloading_songs">
+        <item quantity="one">%1$d Titel wird heruntergeladen.</item>
+        <item quantity="other">%1$d Titel werden heruntergeladen.</item>
+    </plurals>
+    <plurals name="downloading_songs_partial">
+        <item quantity="one">Server nur teilweise erreichbar, %1$d Titel wird geladen.</item>
+        <item quantity="other">Server nur teilweise erreichbar, %1$d Titel werden geladen.</item>
+    </plurals>
+    <string name="download_all_exists">Alle Favoriten sind bereits heruntergeladen.</string>
+    <string name="download_all_empty">Keine Favoriten zum Herunterladen.</string>
     <string name="action_settings">"Einstellungen"</string>
     <string name="action_grant">Gewähren</string>
     <string name="action_about">Über</string>

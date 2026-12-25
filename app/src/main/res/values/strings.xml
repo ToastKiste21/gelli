@@ -18,6 +18,18 @@
     <string name="action_remove_from_favorites">Remove from favorites</string>
     <string name="action_search">Search</string>
     <string name="action_download">Download</string>
+    <string name="action_download_all">Download all</string>
+    <string name="download_all_exists">All favorites are already downloaded.</string>
+    <string name="download_all_empty">No favorites to download.</string>
+    <string name="download_all_running">Already downloading.</string>
+    <plurals name="downloading_songs">
+        <item quantity="one">Downloading %1$d song.</item>
+        <item quantity="other">Downloading %1$d songs.</item>
+    </plurals>
+    <plurals name="downloading_songs_partial">
+        <item quantity="one">Server only partly reachable, downloading %1$d song.</item>
+        <item quantity="other">Server only partly reachable, downloading %1$d songs.</item>
+    </plurals>
     <string name="action_remove_download">Remove download</string>
     <string name="download_already_exists">Already downloaded.</string>
     <string name="download_not_enough_space">Not enough storage space.</string>

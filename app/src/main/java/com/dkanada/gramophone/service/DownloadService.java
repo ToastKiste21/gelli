@@ -46,6 +46,14 @@ public class DownloadService extends Service {
     private Handler mainHandler;
     private final AtomicInteger activeDownloads = new AtomicInteger(0);
 
+    /**
+     * A caller may hand the service several batches of one run, because an intent cannot carry an
+     * unbounded list. stopSelfResult with the newest id then refuses to stop the service while a
+     * later batch is already on its way, which plain stopSelf would happily do: it ignores the id
+     * and would take the running downloads of the batches after it down with the executor.
+     */
+    private volatile int lastStartId;
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -57,6 +65,8 @@ public class DownloadService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        lastStartId = startId;
+
         if (intent == null || intent.getAction() == null) {
             return super.onStartCommand(null, flags, startId);
         }
@@ -92,7 +102,7 @@ public class DownloadService extends Service {
 
                 if (activeDownloads.get() <= 0) {
                     notification.stop(null, false);
-                    stopSelf();
+                    stopSelfResult(startId);
                 }
                 break;
         }
@@ -196,7 +206,7 @@ public class DownloadService extends Service {
         }
 
         if (activeDownloads.decrementAndGet() <= 0) {
-            stopSelf();
+            stopSelfResult(lastStartId);
         }
     }
 

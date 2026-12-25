@@ -3,6 +3,9 @@ package com.dkanada.gramophone.fragments.main;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.widget.Toast;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuInflater;
@@ -12,12 +15,19 @@ import android.view.View;
 import android.view.ViewGroup;
 
 import androidx.fragment.app.Fragment;
+import androidx.lifecycle.Lifecycle;
 import androidx.viewpager.widget.ViewPager;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.dkanada.gramophone.databinding.FragmentLibraryBinding;
 import com.dkanada.gramophone.helper.MusicPlayerRemote;
+import com.dkanada.gramophone.App;
+import com.dkanada.gramophone.helper.ConnectionState;
+import com.dkanada.gramophone.model.Song;
+import com.dkanada.gramophone.util.MusicUtil;
+import com.dkanada.gramophone.util.NavigationUtil;
+import com.dkanada.gramophone.fragments.library.FavoritesFragment;
 import com.dkanada.gramophone.util.ShortcutUtil;
 import com.dkanada.gramophone.util.ThemeUtil;
 import com.google.android.material.appbar.AppBarLayout;
@@ -31,9 +41,24 @@ import com.dkanada.gramophone.fragments.library.AbsLibraryPagerRecyclerViewCusto
 import com.dkanada.gramophone.fragments.library.AlbumsFragment;
 import com.dkanada.gramophone.fragments.library.PlaylistsFragment;
 import com.dkanada.gramophone.fragments.library.SongsFragment;
+import java.io.File;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import com.dkanada.gramophone.util.PreferenceUtil;
 
 public class LibraryFragment extends AbsMainActivityFragment implements ViewPager.OnPageChangeListener, SharedPreferences.OnSharedPreferenceChangeListener {
+    /** one thread: reading which songs are already downloaded must not block the tap */
+    private static final ExecutorService downloadExecutor = Executors.newSingleThreadExecutor();
+
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    /** set while a run is between the first tap and handing the songs over */
+    private boolean downloadPending;
+
     private FragmentLibraryBinding binding;
 
     private MusicLibraryPagerAdapter pagerAdapter;
@@ -128,6 +153,94 @@ public class LibraryFragment extends AbsMainActivityFragment implements ViewPage
         return getCurrentFragment() instanceof PlaylistsFragment;
     }
 
+    private boolean isFavoritesPage() {
+        return getCurrentFragment() instanceof FavoritesFragment;
+    }
+
+    /**
+     * Downloads every favorite the server knows of, not just the pages this tab happens to have
+     * loaded. Songs already on the phone are dropped before the service is asked to do anything,
+     * because it reports each one it skips with a toast of its own, and a library where most
+     * favorites are downloaded would otherwise bury the screen in them.
+     */
+    private void downloadFavorites() {
+        if (!ConnectionState.isOnline()) {
+            Toast.makeText(getActivity(), R.string.error_unreachable_server, Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        // paging a large library takes seconds and says nothing while it runs, so a second tap is
+        // the natural reaction; two runs would read the cache before either download finished and
+        // hand the service the same songs twice, which it cannot tell apart
+        if (downloadPending) {
+            Toast.makeText(getActivity(), R.string.download_all_running, Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        downloadPending = true;
+
+        ShortcutUtil.getFavorites((songs, complete) -> {
+            if (!isAdded() || getActivity() == null) {
+                downloadPending = false;
+                return;
+            }
+
+            // null means not a single page came back, which is a different thing to report
+            if (songs == null) {
+                downloadPending = false;
+                Toast.makeText(getActivity(), R.string.error_unreachable_server, Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            if (songs.isEmpty()) {
+                downloadPending = false;
+                Toast.makeText(getActivity(), R.string.download_all_empty, Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            downloadExecutor.execute(() -> {
+                Set<String> cached = new HashSet<>(App.getDatabase().cacheDao().getAllCachedIds());
+
+                List<Song> missing = new ArrayList<>();
+                for (Song song : songs) {
+                    // a cache row whose file is gone is not a download: the service would fetch
+                    // the song again, so counting it as present would hide it from this run
+                    if (cached.contains(song.id) && downloaded(song)) continue;
+
+                    missing.add(song);
+                }
+
+                mainHandler.post(() -> {
+                    downloadPending = false;
+
+                    if (!isAdded() || getActivity() == null) return;
+
+                    if (missing.isEmpty()) {
+                        Toast.makeText(getActivity(), R.string.download_all_exists, Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+
+                    // the platform refuses a foreground service once the app is out of sight, and
+                    // this lands long after the tap, so the user may well have left by now
+                    if (!getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) return;
+
+                    int plural = complete ? R.plurals.downloading_songs : R.plurals.downloading_songs_partial;
+                    String message = getResources().getQuantityString(plural, missing.size(), missing.size());
+                    Toast.makeText(getActivity(), message, Toast.LENGTH_SHORT).show();
+
+                    NavigationUtil.startDownload(getActivity(), missing);
+                });
+            });
+        });
+    }
+
+    /** the rule the download service itself uses, so the two cannot disagree about a song */
+    private static boolean downloaded(Song song) {
+        File audio = new File(MusicUtil.getFileUri(song));
+
+        return audio.exists() && audio.length() > 0;
+    }
+
     public void addOnAppBarOffsetChangedListener(AppBarLayout.OnOffsetChangedListener onOffsetChangedListener) {
         binding.appbar.addOnOffsetChangedListener(onOffsetChangedListener);
     }
@@ -146,6 +259,12 @@ public class LibraryFragment extends AbsMainActivityFragment implements ViewPage
         inflater.inflate(R.menu.menu_main, menu);
         if (isPlaylistPage()) {
             menu.add(0, R.id.action_new_playlist, 0, R.string.action_new_playlist);
+        }
+
+        // only the favorites tab: the same action on the songs tab would start downloading the
+        // entire library from one accidental tap
+        if (isFavoritesPage()) {
+            menu.add(0, R.id.action_download_all, 0, R.string.action_download_all);
         }
 
         Fragment currentFragment = getCurrentFragment();
@@ -199,6 +318,9 @@ public class LibraryFragment extends AbsMainActivityFragment implements ViewPage
                 return true;
             case R.id.action_new_playlist:
                 CreatePlaylistDialog.create().show(getChildFragmentManager(), "CREATE_PLAYLIST");
+                return true;
+            case R.id.action_download_all:
+                downloadFavorites();
                 return true;
             case R.id.action_search:
                 startActivity(new Intent(getActivity(), SearchActivity.class));

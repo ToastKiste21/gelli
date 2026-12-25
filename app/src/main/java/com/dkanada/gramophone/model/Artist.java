@@ -52,8 +52,12 @@ public class Artist implements Parcelable {
     }
 
     public Artist(Song song) {
-        this.id = song.artistId;
-        this.name = song.artistName;
+        // the server files an album under its album artist, and so does its artist list, so a
+        // song built into an artist has to agree with it or the two views disagree by name
+        boolean album = song.albumArtistId != null && !song.albumArtistId.isEmpty();
+
+        this.id = album ? song.albumArtistId : song.artistId;
+        this.name = album ? song.albumArtistName : song.artistName;
         this.primary = this.id;
 
         init();

@@ -32,6 +32,14 @@ public class Song implements Parcelable {
     public String artistId;
     public String artistName;
 
+    /**
+     * The artist the album is filed under, which is not always the one on the track: a feature or
+     * a compilation gives the two different names. The library groups by this one, the way the
+     * server's own artist list does, and falls back to the track artist where it is missing.
+     */
+    public String albumArtistId;
+    public String albumArtistName;
+
     public String primary;
     public String blurHash;
     public boolean favorite;
@@ -67,12 +75,17 @@ public class Song implements Parcelable {
         this.albumId = itemDto.getAlbumId();
         this.albumName = itemDto.getAlbum();
 
+        if (itemDto.getAlbumArtists() != null && itemDto.getAlbumArtists().size() != 0) {
+            this.albumArtistId = itemDto.getAlbumArtists().get(0).getId();
+            this.albumArtistName = itemDto.getAlbumArtists().get(0).getName();
+        }
+
         if (itemDto.getArtistItems().size() != 0) {
             this.artistId = itemDto.getArtistItems().get(0).getId();
             this.artistName = itemDto.getArtistItems().get(0).getName();
-        } else if (itemDto.getAlbumArtists().size() != 0) {
-            this.artistId = itemDto.getAlbumArtists().get(0).getId();
-            this.artistName = itemDto.getAlbumArtists().get(0).getName();
+        } else {
+            this.artistId = this.albumArtistId;
+            this.artistName = this.albumArtistName;
         }
 
         this.primary = itemDto.getAlbumPrimaryImageTag() != null ? albumId : null;
@@ -147,6 +160,8 @@ public class Song implements Parcelable {
 
         dest.writeString(this.artistId);
         dest.writeString(this.artistName);
+        dest.writeString(this.albumArtistId);
+        dest.writeString(this.albumArtistName);
 
         dest.writeString(this.primary);
         dest.writeString(Boolean.toString(favorite));
@@ -177,6 +192,8 @@ public class Song implements Parcelable {
 
         this.artistId = in.readString();
         this.artistName = in.readString();
+        this.albumArtistId = in.readString();
+        this.albumArtistName = in.readString();
 
         this.primary = in.readString();
         this.favorite = Boolean.parseBoolean(in.readString());

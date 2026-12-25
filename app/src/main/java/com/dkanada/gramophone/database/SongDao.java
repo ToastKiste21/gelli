@@ -36,6 +36,10 @@ public interface SongDao {
     @Query("SELECT * FROM songs WHERE id = :id")
     Song getSong(String id);
 
+    /** downloaded before the album artist had a column of its own, so it is still empty */
+    @Query("SELECT id FROM songs WHERE id IN (SELECT id FROM cache) AND albumArtistId IS NULL")
+    List<String> getCachedIdsWithoutAlbumArtist();
+
     @Query("SELECT * FROM songs WHERE id IN (SELECT id FROM cache)")
     List<Song> getCachedSongs();
 }

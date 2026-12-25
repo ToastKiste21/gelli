@@ -110,7 +110,9 @@ public class ArtistDetailActivity extends AbsMusicContentActivity implements Pal
 
                 if (songs.isEmpty()) return;
 
-                artist.albums = albums;
+                // setArtist writes the counts always but swaps the strip only when non-empty,
+                // so an empty list here would leave the header contradicting what is below it
+                if (!albums.isEmpty()) artist.albums = albums;
                 artist.songs = songs;
                 setArtist(artist);
             });

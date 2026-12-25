@@ -68,9 +68,15 @@ public class AlbumsFragment extends AbsLibraryPagerRecyclerViewCustomGridSizeFra
         ItemQuery query = getQuery();
         query.setStartIndex(index);
 
+        final int current = getGeneration();
+
         App.getApiClient().GetItemsAsync(query, new Response<ItemsResult>() {
             @Override
             public void onResponse(ItemsResult result) {
+                // the connection may have dropped while this request was out, and the tab may
+                // already show the downloads instead
+                if (!hasView() || current != getGeneration()) return;
+
                 if (index == 0) getAdapter().getDataSet().clear();
                 for (BaseItemDto itemDto : result.getItems()) {
                     getAdapter().getDataSet().add(new Album(itemDto));
@@ -88,26 +94,14 @@ public class AlbumsFragment extends AbsLibraryPagerRecyclerViewCustomGridSizeFra
         });
     }
 
-    /** the exception is null when the request was never sent, which is not an error to report */
-    private void onLoadRefused(int index, Exception exception) {
-        if (exception != null) exception.printStackTrace();
-
-        // a later page has a list to fall back to already, and online an empty answer is the truth
-        if (index != 0 || ConnectionState.isOnline()) {
-            onLoadFailed();
-            return;
-        }
-
-        loadCachedItems();
-    }
-
     /**
      * Without a server the albums are the ones the downloaded songs came from.
      *
      * <p>The songs table carries the album it belongs to of every song, so nothing beyond the downloads
      * themselves has to be stored for this.
      */
-    private void loadCachedItems() {
+    @Override
+    protected void loadCachedItems() {
         final int current = getGeneration();
 
         OfflineLibrary.execute(() -> {

@@ -1,7 +1,5 @@
 package com.dkanada.gramophone.fragments.library;
 
-import android.os.Handler;
-import android.os.Looper;
 
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.GridLayoutManager;
@@ -28,15 +26,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 public class SongsFragment extends AbsLibraryPagerRecyclerViewCustomGridSizeFragment<SongAdapter, GridLayoutManager, ItemQuery> {
-    /** shared with the favorites tab so the two offline reads queue instead of racing */
-    private static final ExecutorService cacheExecutor = Executors.newSingleThreadExecutor();
-
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
-
     @NonNull
     @Override
     protected GridLayoutManager createLayoutManager() {
@@ -104,9 +95,15 @@ public class SongsFragment extends AbsLibraryPagerRecyclerViewCustomGridSizeFrag
         ItemQuery query = getQuery();
         query.setStartIndex(index);
 
+        final int current = getGeneration();
+
         App.getApiClient().GetItemsAsync(query, new Response<ItemsResult>() {
             @Override
             public void onResponse(ItemsResult result) {
+                // the connection may have dropped while this request was out, and the tab may
+                // already show the downloads instead
+                if (!hasView() || current != getGeneration()) return;
+
                 if (index == 0) getAdapter().getDataSet().clear();
                 for (BaseItemDto itemDto : result.getItems()) {
                     getAdapter().getDataSet().add(new Song(itemDto));
@@ -124,28 +121,15 @@ public class SongsFragment extends AbsLibraryPagerRecyclerViewCustomGridSizeFrag
         });
     }
 
-    /** the exception is null when the request was never sent, which is not an error to report */
-    private void onLoadRefused(int index, Exception exception) {
-        // reported here so the offline route below records it too, and only once
-        if (exception != null) exception.printStackTrace();
-
-        // a later page has a list to fall back to already, and online an empty answer is the truth
-        if (index != 0 || ConnectionState.isOnline()) {
-            onLoadFailed();
-            return;
-        }
-
-        loadCachedItems();
-    }
-
     /**
      * The downloaded songs are the only library there is while the server is unreachable, and the
      * songs table keeps every field needed to render them.
      */
-    private void loadCachedItems() {
+    @Override
+    protected void loadCachedItems() {
         final int current = getGeneration();
 
-        cacheExecutor.execute(() -> {
+        OfflineLibrary.execute(() -> {
             List<Song> songs = new ArrayList<>();
             for (Song song : OfflineLibrary.songs()) {
                 if (includeCachedSong(song)) songs.add(song);
@@ -153,7 +137,7 @@ public class SongsFragment extends AbsLibraryPagerRecyclerViewCustomGridSizeFrag
 
             sortCachedItems(songs);
 
-            mainHandler.post(() -> {
+            OfflineLibrary.post(() -> {
                 // the server may have answered while this read was running
                 if (!hasView() || current != getGeneration()) return;
 

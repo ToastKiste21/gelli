@@ -52,8 +52,11 @@ public class Album implements Parcelable {
         this.title = song.albumName;
         this.year = song.year;
 
-        this.artistId = song.artistId;
-        this.artistName = song.artistName;
+        // see Artist(Song): the album is filed under its album artist wherever there is one
+        boolean artist = song.albumArtistId != null && !song.albumArtistId.isEmpty();
+
+        this.artistId = artist ? song.albumArtistId : song.artistId;
+        this.artistName = artist ? song.albumArtistName : song.artistName;
 
         this.primary = song.primary;
         this.blurHash = song.blurHash;

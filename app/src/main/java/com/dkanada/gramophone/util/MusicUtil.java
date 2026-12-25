@@ -26,7 +26,10 @@ import org.jellyfin.apiclient.model.dto.UserItemDataDto;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.Locale;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -262,6 +265,19 @@ public class MusicUtil {
         return one + "  •  " + two;
     }
 
+    /** one thread, a flag write must never sit in front of anything the ui is waiting for */
+    private static final ExecutorService favoriteExecutor = Executors.newSingleThreadExecutor();
+
+    private static void persistFavorite(Song song) {
+        favoriteExecutor.execute(() -> {
+            Song stored = App.getDatabase().songDao().getSong(song.id);
+            if (stored == null) return;
+
+            stored.favorite = song.favorite;
+            App.getDatabase().songDao().updateSongs(Collections.singletonList(stored));
+        });
+    }
+
     public static void toggleFavorite(Song song) {
         final boolean previous = song.favorite;
 
@@ -273,6 +289,10 @@ public class MusicUtil {
                 @Override
                 public void onResponse(UserItemDataDto data) {
                     song.favorite = data.getIsFavorite();
+
+                    // the songs row is what the favorites tab reads without a server, and
+                    // nothing else ever writes this flag back to it
+                    persistFavorite(song);
                 }
 
                 @Override

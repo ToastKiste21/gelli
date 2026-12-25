@@ -83,6 +83,7 @@ public final class PreferenceUtil {
     public static final String REMEMBER_QUEUE = "remember_queue";
     public static final String GAIN_OFFSET = "gain_offset";
     public static final String REPLAY_GAIN_ENABLED = "replay_gain_enabled";
+    public static final String ALBUM_ARTIST_FILLED = "album_artist_filled";
     public static final String REPLAY_GAIN_PREAMP = "replay_gain_preamp";
     public static final String REPLAY_GAIN_PREAMP_NO_TAG = "replay_gain_preamp_no_tag";
 
@@ -281,6 +282,19 @@ public final class PreferenceUtil {
 
     public final int getGainOffset() {
         return mPreferences.getInt(GAIN_OFFSET, 100);
+    }
+
+    /**
+     * Whether the one-off request that fills the album artist of songs downloaded before there
+     * was a column for it has run. Without the flag the songs the server has no album artist for
+     * would be asked about on every connection, forever.
+     */
+    public boolean getAlbumArtistFilled() {
+        return mPreferences.getBoolean(ALBUM_ARTIST_FILLED, false);
+    }
+
+    public void setAlbumArtistFilled(boolean value) {
+        mPreferences.edit().putBoolean(ALBUM_ARTIST_FILLED, value).apply();
     }
 
     public boolean getReplayGainEnabled() {

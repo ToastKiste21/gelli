@@ -39,6 +39,9 @@ public final class OfflineLibrary {
     private static final ExecutorService executor = Executors.newSingleThreadExecutor();
     private static final Handler main = new Handler(Looper.getMainLooper());
 
+    /** building one per comparison would mean a locale lookup for every step of every sort */
+    private static final Collator collator = Collator.getInstance();
+
     private OfflineLibrary() {
     }
 
@@ -82,12 +85,35 @@ public final class OfflineLibrary {
         return songs;
     }
 
-    /** the downloaded songs of one artist */
+    /**
+     * The artist an entry is filed under: the album artist where the server gave one, otherwise
+     * the one on the track. Rows downloaded before the album artist was stored have none, so the
+     * fallback is what keeps them visible instead of silently dropping them from every list.
+     */
+    private static String artistId(Song song) {
+        return song.albumArtistId != null && !song.albumArtistId.isEmpty()
+                ? song.albumArtistId
+                : song.artistId;
+    }
+
+    /** the downloaded songs of one artist, album by album rather than in download order */
     public static List<Song> songsOfArtist(String artistId) {
         List<Song> songs = new ArrayList<>();
         for (Song song : songs()) {
-            if (artistId != null && artistId.equals(song.artistId)) songs.add(song);
+            // the screen may have been opened from a server album, which carries the album
+            // artist, or from a downloaded one, which carries whichever of the two it had
+            if (artistId == null) continue;
+            if (artistId.equals(song.albumArtistId) || artistId.equals(song.artistId)) songs.add(song);
         }
+
+        Collections.sort(songs, (left, right) -> {
+            int album = compare(left.albumName, right.albumName);
+            if (album != 0) return album;
+
+            return left.discNumber != right.discNumber
+                    ? Integer.compare(left.discNumber, right.discNumber)
+                    : Integer.compare(left.trackNumber, right.trackNumber);
+        });
 
         return songs;
     }
@@ -122,11 +148,6 @@ public final class OfflineLibrary {
         return albums;
     }
 
-    /** the albums of one artist that have a downloaded song, in album order */
-    public static List<Album> albumsOfArtist(String artistId) {
-        return albumsOf(songsOfArtist(artistId));
-    }
-
     /** the albums of songs already read, so a caller needing both does not scan twice */
     public static List<Album> albumsOf(List<Song> songs) {
         List<Album> albums = group(songs);
@@ -142,12 +163,13 @@ public final class OfflineLibrary {
             // the adapters key their stable ids off the id, so an entry without one cannot be
             // drawn, and pooling every song that lacks an artist into a single pretend artist
             // would be worse than leaving them to the songs tab
-            if (song.artistId == null || song.artistId.isEmpty()) continue;
+            String id = artistId(song);
+            if (id == null || id.isEmpty()) continue;
 
-            Artist artist = artists.get(song.artistId);
+            Artist artist = artists.get(id);
             if (artist == null) {
                 artist = new Artist(song);
-                artists.put(song.artistId, artist);
+                artists.put(id, artist);
             }
 
             artist.songs.add(song);
@@ -158,6 +180,12 @@ public final class OfflineLibrary {
         }
 
         List<Artist> result = new ArrayList<>(artists.values());
+
+        // ADDED and COUNT are the server's to answer, so they fall back to the name
+        if (PreferenceUtil.getInstance(App.getInstance()).getArtistSortMethod() == SortMethod.RANDOM) {
+            return result;
+        }
+
         Comparator<Artist> comparator = (left, right) -> compare(left.name, right.name);
 
         if (PreferenceUtil.getInstance(App.getInstance()).getArtistSortOrder() == SortOrder.DESCENDING) {
@@ -198,6 +226,6 @@ public final class OfflineLibrary {
         if (left == null) return right == null ? 0 : 1;
         if (right == null) return -1;
 
-        return Collator.getInstance().compare(left, right);
+        return collator.compare(left, right);
     }
 }

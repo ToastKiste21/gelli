@@ -197,9 +197,31 @@ public abstract class AbsLibraryPagerRecyclerViewFragment<A extends RecyclerView
     // number of loaded items has to be taken from the data set instead
     protected abstract int getLoadedCount();
 
-    /** taken before a background read starts and checked again before its result is used */
+    /** taken before a request or background read starts, checked again before its result is used */
     protected int getGeneration() {
         return generation;
+    }
+
+    /**
+     * A load that produced nothing usable. The exception is null when the request was never sent.
+     *
+     * <p>Offline this is where a tab turns to the downloads; online an empty answer is simply the
+     * truth, and a later page has whatever is already on screen to fall back to.
+     */
+    protected void onLoadRefused(int index, Exception exception) {
+        if (exception != null) exception.printStackTrace();
+
+        if (index != 0 || ConnectionState.isOnline()) {
+            onLoadFailed();
+            return;
+        }
+
+        loadCachedItems();
+    }
+
+    /** what the tab can show without a server, nothing unless a subclass knows how */
+    protected void loadCachedItems() {
+        onLoadFailed();
     }
 
     /** offset of the page already requested, so an empty response is not asked for forever */

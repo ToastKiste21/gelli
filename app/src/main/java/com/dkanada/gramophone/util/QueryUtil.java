@@ -105,6 +105,30 @@ public class QueryUtil {
         });
     }
 
+    /**
+     * Fills in the album artist of songs downloaded before it had a column of its own, so the
+     * offline artist list is not half album artists and half track artists depending on when
+     * each song happened to be downloaded. Runs once: the songs the server has no album artist
+     * for would otherwise be asked about again on every single connection.
+     */
+    public static void fillAlbumArtists() {
+        if (PreferenceUtil.getInstance(App.getInstance()).getAlbumArtistFilled()) return;
+
+        backfillExecutor.execute(() -> {
+            List<String> missing = App.getDatabase().songDao().getCachedIdsWithoutAlbumArtist();
+            PreferenceUtil.getInstance(App.getInstance()).setAlbumArtistFilled(true);
+
+            if (missing.isEmpty()) return;
+
+            Log.i(TAG, String.format("filling the album artist of %d downloaded songs", missing.size()));
+
+            for (int i = 0; i < missing.size(); i += 100) {
+                List<String> chunk = missing.subList(i, Math.min(i + 100, missing.size()));
+                requestBackfill(chunk.toArray(new String[0]));
+            }
+        });
+    }
+
     private static void requestBackfill(String[] ids) {
         ItemQuery query = new ItemQuery();
 

@@ -15,7 +15,7 @@ import com.dkanada.gramophone.model.User;
                 QueueSong.class,
                 User.class
         },
-        version = 7,
+        version = 8,
         exportSchema = false
 )
 public abstract class JellyDatabase extends RoomDatabase {
@@ -23,6 +23,19 @@ public abstract class JellyDatabase extends RoomDatabase {
     public abstract SongDao songDao();
     public abstract QueueSongDao queueSongDao();
     public abstract UserDao userDao();
+
+    /**
+     * Two columns for the album artist. Both stay null on rows already downloaded until the
+     * library is read from the server again, which is why everything reading them falls back to
+     * the track artist rather than treating a null as an artist of its own.
+     */
+    public static final Migration Migration8 = new Migration(7, 8) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE songs ADD COLUMN albumArtistId TEXT");
+            database.execSQL("ALTER TABLE songs ADD COLUMN albumArtistName TEXT");
+        }
+    };
 
     public static final Migration Migration2 = new Migration(1, 2) {
         @Override

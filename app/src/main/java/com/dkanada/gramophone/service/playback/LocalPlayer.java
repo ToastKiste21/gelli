@@ -240,7 +240,13 @@ public class LocalPlayer implements Playback {
     /** which of the two figures the server gives is the one to apply */
     public void setReplayGainAlbumMode(boolean albumMode) {
         ReplayGainAudioRenderer renderer = replayGainRenderer;
-        if (renderer != null) renderer.setAlbumMode(albumMode);
+        if (renderer == null) return;
+
+        // delivered on the playback thread, so it cannot overtake a track change
+        exoPlayer.createMessage(renderer)
+                .setType(ReplayGainAudioRenderer.MSG_ALBUM_MODE)
+                .setPayload(albumMode)
+                .send();
     }
 
     @Override

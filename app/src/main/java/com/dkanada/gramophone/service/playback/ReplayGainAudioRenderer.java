@@ -10,6 +10,7 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.Timeline;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.ExoPlaybackException;
+import androidx.media3.exoplayer.Renderer;
 import androidx.media3.exoplayer.audio.AudioRendererEventListener;
 import androidx.media3.exoplayer.audio.AudioSink;
 import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer;
@@ -40,6 +41,9 @@ import java.util.Map;
 class ReplayGainAudioRenderer extends MediaCodecAudioRenderer {
     private static final String TAG = ReplayGainAudioRenderer.class.getSimpleName();
 
+    /** carries the album-mode setting onto the playback thread, where the gain is written */
+    static final int MSG_ALBUM_MODE = Renderer.MSG_CUSTOM_BASE + 1;
+
     /** no more than the renderer can read ahead, and a stale entry is of no use anyway */
     private static final int MAX_PENDING = 8;
 
@@ -59,7 +63,7 @@ class ReplayGainAudioRenderer extends MediaCodecAudioRenderer {
     private volatile String currentId;
 
     /** whether to prefer the figure measured across the whole album over the track's own */
-    private volatile boolean albumMode;
+    private boolean albumMode;
 
     ReplayGainAudioRenderer(Context context, MediaCodecSelector mediaCodecSelector,
             boolean enableDecoderFallback, Handler eventHandler,
@@ -116,18 +120,25 @@ class ReplayGainAudioRenderer extends MediaCodecAudioRenderer {
         processor.setGainDb(gainFor(id));
     }
 
-    /** the setting can move mid-track, and the track playing should follow it */
-    void setAlbumMode(boolean value) {
-        if (albumMode == value) return;
+    /**
+     * The setting can move mid-track and the track playing should follow it. This arrives as
+     * a player message rather than a direct call, so it is read and acted on by the same
+     * thread that handles track changes - otherwise a toggle landing on a track boundary
+     * could write the old track's figure over the new one's and hold it for the whole track.
+     */
+    @Override
+    public void handleMessage(int messageType, Object message) throws ExoPlaybackException {
+        if (messageType == MSG_ALBUM_MODE) {
+            boolean value = Boolean.TRUE.equals(message);
+            if (albumMode == value) return;
 
-        albumMode = value;
+            albumMode = value;
+            processor.setGainDb(gainFor(currentId));
 
-        // this arrives on the main thread and a track change may overtake it; the new track
-        // has already set its own figure, and overwriting it would hold the old one
-        String id = currentId;
-        Float gain = gainFor(id);
+            return;
+        }
 
-        if (id == null ? currentId == null : id.equals(currentId)) processor.setGainDb(gain);
+        super.handleMessage(messageType, message);
     }
 
     /**

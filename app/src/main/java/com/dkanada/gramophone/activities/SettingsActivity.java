@@ -4,13 +4,12 @@ import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceFragmentCompat;
-import android.widget.Toast;
-
 import androidx.preference.PreferenceManager;
 import androidx.preference.TwoStatePreference;
 
@@ -117,7 +116,7 @@ public class SettingsActivity extends AbsBaseActivity {
             // the one way out of a library that was read before the server had measured it:
             // those tracks count as answered for and are never asked about again on their own
             replayGainRefresh.setOnPreferenceClickListener(preference -> {
-                ReplayGainStore.forget();
+                ReplayGainStore.refresh();
                 Toast.makeText(requireContext(), R.string.toast_replay_gain_refresh, Toast.LENGTH_SHORT).show();
 
                 return true;

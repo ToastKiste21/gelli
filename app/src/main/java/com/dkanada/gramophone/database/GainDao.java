@@ -16,19 +16,23 @@ public interface GainDao {
     List<SongGain> getGains();
 
     /**
-     * Everything the app holds a row for - the saved queue, the library it has browsed, and the
-     * downloads - that has no usable answer: never asked, or asked before the given time and
-     * told there was nothing. The second kind is how a server whose loudness scan has not run
-     * yet answers, so it has to come back round.
+     * Everything the app holds a row for - the saved queue, the library it has browsed, and
+     * the downloads - that still has a question open. A row counts as finally answered only
+     * when both figures are in; anything less goes stale after a while, because an answer of
+     * "nothing" is what a server gives before its loudness scan has run and must not stand
+     * for ever. A time in the future counts as stale too, so a wrong device clock cannot
+     * freeze a row.
      *
      * <p>Downloads are taken from their own table as well as from the song table, because a
-     * download is what has to work with no connection at all and must not depend on a song row
-     * still being there.
+     * download is what has to work with no connection at all and must not depend on a song
+     * row still being there.
      */
     @Query("SELECT id FROM (SELECT id FROM songs UNION SELECT id FROM cache) WHERE id NOT IN ("
-            + "SELECT id FROM gains WHERE track IS NOT NULL OR album IS NOT NULL OR asked > :since)")
-    List<String> getIdsNeedingGain(long since);
+            + "SELECT id FROM gains WHERE (track IS NOT NULL AND album IS NOT NULL)"
+            + " OR (asked > :since AND asked <= :now))")
+    List<String> getIdsNeedingGain(long since, long now);
 
-    @Query("DELETE FROM gains")
-    void deleteGains();
+    /** every track the app could be asked to play, for a refresh the user asked for */
+    @Query("SELECT id FROM (SELECT id FROM songs UNION SELECT id FROM cache)")
+    List<String> getAllKnownIds();
 }

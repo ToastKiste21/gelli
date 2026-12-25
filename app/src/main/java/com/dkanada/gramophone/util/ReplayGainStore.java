@@ -24,6 +24,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Remembers how loud the server measured each track, so playback never has to ask.
@@ -42,11 +43,11 @@ public final class ReplayGainStore {
     private static final int BATCH_SIZE = 100;
 
     /**
-     * How long an answer of "no figure for this track" is believed. A server whose loudness
-     * scan has not been run gives that answer for the whole library, and if it were believed
-     * for ever the feature would stay dead there even after the admin runs the scan.
+     * How long an incomplete answer is believed. A server whose loudness scan has not been run
+     * answers "nothing" for the whole library, and if that were believed for ever the feature
+     * would stay dead there even after the admin runs the scan.
      */
-    private static final long EMPTY_ANSWER_MILLIS = 7L * 24 * 60 * 60 * 1000;
+    private static final long INCOMPLETE_ANSWER_MILLIS = 7L * 24 * 60 * 60 * 1000;
 
     /** told when a figure arrives late, so a track already playing can still be corrected */
     public interface Listener {
@@ -68,10 +69,13 @@ public final class ReplayGainStore {
     private static final ExecutorService queueExecutor = Executors.newSingleThreadExecutor();
     private static final ExecutorService sweepExecutor = Executors.newSingleThreadExecutor();
 
+    /** the sweep runs on every login and resume, and one waiting is as good as ten */
+    private static final AtomicBoolean sweepWaiting = new AtomicBoolean();
+
     private static volatile Listener listener;
     private static volatile boolean loaded;
 
-    /** bumped by forget, so a reply that was already in flight is not written back in */
+    /** bumped by a refresh, so a reply already in flight is not written back in */
     private static volatile int generation;
 
     private ReplayGainStore() {
@@ -91,7 +95,7 @@ public final class ReplayGainStore {
 
     /**
      * @return the gain measured across the whole album this track belongs to, or null when the
-     *         server has none. Most libraries have far fewer of these than track figures.
+     *         server has none. Most libraries have fewer of these than track figures.
      */
     public static Float albumGainOf(String id) {
         return id == null ? null : albumGains.get(id);
@@ -133,19 +137,26 @@ public final class ReplayGainStore {
      * Asks about everything the app already holds a row for: the saved queue, the library it
      * has browsed, and above all the downloads, which were fetched before any of this existed.
      * Without it a library already on the phone stays unnormalized offline until every one of
-     * its tracks has been played once with a connection. Tracks the server had nothing for a
-     * week ago come round again, in case its loudness scan has run since.
+     * its tracks has been played once with a connection.
+     *
+     * <p>This runs on every login and so on every resume of a content screen. One sweep
+     * waiting is as good as ten, so a second is not queued behind the first.
      */
     public static void sweep() {
+        if (!sweepWaiting.compareAndSet(false, true)) return;
+
         sweepExecutor.execute(() -> {
+            sweepWaiting.set(false);
+
             load();
 
-            long since = System.currentTimeMillis() - EMPTY_ANSWER_MILLIS;
-            List<String> candidates = App.getDatabase().gainDao().getIdsNeedingGain(since);
+            long now = System.currentTimeMillis();
+            List<String> candidates = App.getDatabase().gainDao()
+                    .getIdsNeedingGain(now - INCOMPLETE_ANSWER_MILLIS, now);
 
-            // the query has already applied the freshness rule, so its answer outranks whatever
+            // the query has just applied the freshness rule, so its answer outranks whatever
             // was decided when the table was read at startup
-            answered.removeAll(candidates);
+            answered.removeAll(new HashSet<>(candidates));
 
             List<String> missing = missing(candidates);
             if (missing.isEmpty()) return;
@@ -156,30 +167,27 @@ public final class ReplayGainStore {
     }
 
     /**
-     * Throws away everything learned and starts over. The one way out of a library that was
-     * swept before the server had measured anything, since those tracks are otherwise answered
-     * for and never asked about again.
+     * Asks the server again about every track it could be asked to play. The one way out of a
+     * library that was read before the server had measured anything, since a track it answered
+     * about is otherwise only asked about again when its answer goes stale.
+     *
+     * <p>Nothing is thrown away. The figures already in hand keep working until better ones
+     * arrive, so doing this with no connection costs nothing and can simply be done again.
      */
-    public static void forget() {
+    public static void refresh() {
         sweepExecutor.execute(() -> {
+            load();
+
             synchronized (ReplayGainStore.class) {
                 generation++;
-
-                App.getDatabase().gainDao().deleteGains();
-
-                trackGains.clear();
-                albumGains.clear();
                 answered.clear();
-
-                // the table is empty now, so there is nothing left to read back
-                loaded = true;
             }
 
-            Log.i(TAG, "forgot every stored loudness figure");
+            List<String> ids = App.getDatabase().gainDao().getAllKnownIds();
+            if (ids.isEmpty()) return;
 
-            // the sweep covers the queue being played as well, which is the whole point: a
-            // refresh that only restored the downloads would silently un-normalize the rest
-            sweep();
+            Log.i(TAG, String.format("asking the server about all %d known songs again", ids.size()));
+            request(missing(ids));
         });
     }
 
@@ -187,14 +195,18 @@ public final class ReplayGainStore {
     private static synchronized void load() {
         if (loaded) return;
 
-        long stale = System.currentTimeMillis() - EMPTY_ANSWER_MILLIS;
+        long now = System.currentTimeMillis();
+        long stale = now - INCOMPLETE_ANSWER_MILLIS;
 
         for (SongGain row : App.getDatabase().gainDao().getGains()) {
             if (row.track != null) trackGains.put(row.id, row.track);
             if (row.album != null) albumGains.put(row.id, row.album);
 
-            // an empty answer only counts as an answer while it is still fresh
-            if (row.track != null || row.album != null || row.asked > stale) answered.add(row.id);
+            // mirrors the query the sweep uses, so the two cannot disagree about who is done
+            boolean complete = row.track != null && row.album != null;
+            boolean fresh = row.asked > stale && row.asked <= now;
+
+            if (complete || fresh) answered.add(row.id);
         }
 
         loaded = true;
@@ -215,11 +227,14 @@ public final class ReplayGainStore {
 
     private static void request(List<String> ids) {
         for (int i = 0; i < ids.size(); i += BATCH_SIZE) {
-            requestChunk(ids.subList(i, Math.min(i + BATCH_SIZE, ids.size())));
+            // one failure means the server is unreachable or will not have us, and the next
+            // ninety-nine requests would each wait out their own timeout to learn the same
+            if (!requestChunk(ids.subList(i, Math.min(i + BATCH_SIZE, ids.size())))) return;
         }
     }
 
-    private static void requestChunk(List<String> ids) {
+    /** @return false when the server could not be asked, so the rest of the run is pointless */
+    private static boolean requestChunk(List<String> ids) {
         int asOf = generation;
 
         String userId = App.getApiClient() != null ? App.getApiClient().getCurrentUserId() : null;
@@ -227,7 +242,7 @@ public final class ReplayGainStore {
 
         // before a login there is nobody to ask on behalf of. Nothing is recorded as answered,
         // so the next queue after the token arrives asks about these again
-        if (userId == null || authorization == null) return;
+        if (userId == null || authorization == null) return false;
 
         HttpURLConnection connection = null;
 
@@ -246,7 +261,7 @@ public final class ReplayGainStore {
             int code = connection.getResponseCode();
             if (code != 200) {
                 Log.w(TAG, "HTTP " + code + " asking for the loudness of " + ids.size() + " songs");
-                return;
+                return false;
             }
 
             StringBuilder body = new StringBuilder();
@@ -256,11 +271,12 @@ public final class ReplayGainStore {
             }
 
             JSONArray items = new JSONObject(body.toString()).optJSONArray("Items");
-            if (items == null) return;
+            if (items == null) return true;
 
             long now = System.currentTimeMillis();
 
             List<SongGain> rows = new ArrayList<>();
+            Set<String> returned = new HashSet<>();
             int measured = 0;
             int albums = 0;
 
@@ -277,19 +293,24 @@ public final class ReplayGainStore {
                 Float album = number(item, "AlbumNormalizationGain");
 
                 rows.add(new SongGain(id, track, album, now));
+                returned.add(id);
 
                 if (track != null) measured++;
                 if (album != null) albums++;
             }
 
-            if (rows.isEmpty()) return;
+            // a track the server no longer knows about would otherwise stay a candidate and be
+            // asked about on every sweep for the life of the install
+            for (String id : ids) {
+                if (!returned.contains(id)) rows.add(new SongGain(id, null, null, now));
+            }
 
-            Listener current = listener;
+            if (rows.isEmpty()) return true;
 
             synchronized (ReplayGainStore.class) {
-                // everything was thrown away while this was in flight, so it is answering a
-                // question nobody is asking any more
-                if (asOf != generation) return;
+                // everything was dropped while this was in flight, so it answers a question
+                // nobody is asking any more
+                if (asOf != generation) return true;
 
                 // the table first, so nothing is reported as known before it would survive a restart
                 App.getDatabase().gainDao().insertGains(rows);
@@ -302,17 +323,22 @@ public final class ReplayGainStore {
                 }
             }
 
-            for (SongGain row : rows) {
-                if (current != null && (row.track != null || row.album != null)) {
-                    current.onGainResolved(row.id);
+            Listener current = listener;
+
+            if (current != null) {
+                for (SongGain row : rows) {
+                    if (row.track != null || row.album != null) current.onGainResolved(row.id);
                 }
             }
 
             Log.i(TAG, String.format("learned the loudness of %d of %d songs, %d with an album figure",
                     measured, ids.size(), albums));
+
+            return true;
         } catch (Exception exception) {
             // nothing is recorded, so the next queue holding these asks again
             Log.w(TAG, "could not ask the server how loud these songs are", exception);
+            return false;
         } finally {
             if (connection != null) connection.disconnect();
         }
